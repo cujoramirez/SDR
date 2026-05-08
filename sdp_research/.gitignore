@@ -21,10 +21,6 @@ env/
 # Jupyter checkpoints
 .ipynb_checkpoints/
 
-# Raw data (re-download via download_data.py)
-data/raw/jureczko/*.csv
-data/raw/aeeem/*.csv
-
 # OS
 Thumbs.db
 .DS_Store
@@ -34,8 +30,6 @@ Thumbs.db
 results/experiment_log.txt
 
 # Keep directory structure
-!data/raw/jureczko/.gitkeep
-!data/raw/aeeem/.gitkeep
 !data/processed/.gitkeep
 !results/tables/.gitkeep
 !results/figures/.gitkeep
