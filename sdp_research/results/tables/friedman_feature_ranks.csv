@@ -1,0 +1,4 @@
+feature_group,avg_rank,cd,friedman_p,best_model
+ALL,1.4722,0.7812,0.012174,GBT
+STAT,2.0833,0.7812,0.012174,GBT
+SIZE,2.4444,0.7812,0.012174,GBT

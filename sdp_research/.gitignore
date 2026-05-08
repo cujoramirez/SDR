@@ -1,0 +1,41 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+*.egg-info/
+dist/
+build/
+
+# Virtual environments
+venv/
+env/
+.env/
+.venv/
+
+# IDE
+.vscode/
+.idea/
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Raw data (re-download via download_data.py)
+data/raw/jureczko/*.csv
+data/raw/aeeem/*.csv
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Logs
+*.log
+results/experiment_log.txt
+
+# Keep directory structure
+!data/raw/jureczko/.gitkeep
+!data/raw/aeeem/.gitkeep
+!data/processed/.gitkeep
+!results/tables/.gitkeep
+!results/figures/.gitkeep

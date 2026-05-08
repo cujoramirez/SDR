@@ -1,0 +1,166 @@
+"""
+features.py — Feature group definitions and column matching.
+
+Maps the abstract metric groups (SIZE, STAT, PROC, ALL) to the
+concrete column names that actually exist in each dataset.  This
+is necessary because naming conventions differ between the Jureczko
+and AEEEM collections.
+
+Author: SDP Research Pipeline
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Optional
+
+import pandas as pd
+
+from src.config import SIZE_FEATURES, STAT_FEATURES, PROC_FEATURES
+
+logger = logging.getLogger(__name__)
+
+
+def _match_columns(
+    candidates: list[str],
+    actual_columns: list[str],
+) -> list[str]:
+    """
+    Return the subset of *candidates* that appear in *actual_columns*
+    using case-insensitive matching.
+
+    Parameters
+    ----------
+    candidates : list[str]
+        Feature names defined in ``config.py``.
+    actual_columns : list[str]
+        Columns present in the DataFrame.
+
+    Returns
+    -------
+    list[str]
+        Matched column names (using the casing from *actual_columns*).
+    """
+    actual_lower = {c.lower(): c for c in actual_columns}
+    matched = []
+    seen_lower: set[str] = set()
+    for cand in candidates:
+        key = cand.lower()
+        if key in actual_lower and key not in seen_lower:
+            matched.append(actual_lower[key])
+            seen_lower.add(key)
+    return matched
+
+
+def get_feature_groups(
+    df: pd.DataFrame,
+    dataset_type: str,
+    target_col: str,
+) -> dict[str, Optional[list[str]]]:
+    """
+    Determine which metric groups are available for a given DataFrame.
+
+    Parameters
+    ----------
+    df : pd.DataFrame
+        The full dataset (features + target).
+    dataset_type : str
+        ``'jureczko'`` or ``'aeeem'``.
+    target_col : str
+        Name of the target column (excluded from feature lists).
+
+    Returns
+    -------
+    dict[str, Optional[list[str]]]
+        Mapping from group name (``'SIZE'``, ``'STAT'``, ``'PROC'``,
+        ``'ALL'``) to a list of matched column names, or ``None`` if
+        the group is unavailable for this dataset type.
+
+    Notes
+    -----
+    * For Jureczko datasets, PROC is always ``None`` (process metrics
+      not collected).
+    * The ``'ALL'`` group is the union of all non-None groups.
+    * A group is set to ``None`` if fewer than 2 columns match, to avoid
+      degenerate single-feature experiments.
+    """
+    feature_cols = [c for c in df.columns if c != target_col]
+
+    size_cols = _match_columns(SIZE_FEATURES, feature_cols)
+    stat_cols = _match_columns(STAT_FEATURES, feature_cols)
+    proc_cols = _match_columns(PROC_FEATURES, feature_cols)
+
+    groups: dict[str, Optional[list[str]]] = {}
+
+    # SIZE
+    if len(size_cols) >= 2:
+        groups["SIZE"] = size_cols
+        logger.info("SIZE group: %d features matched — %s", len(size_cols), size_cols)
+    else:
+        groups["SIZE"] = None
+        logger.warning(
+            "SIZE group: only %d features matched (%s) — disabled.",
+            len(size_cols),
+            size_cols,
+        )
+
+    # STAT
+    if len(stat_cols) >= 2:
+        groups["STAT"] = stat_cols
+        logger.info("STAT group: %d features matched — %s", len(stat_cols), stat_cols)
+    else:
+        groups["STAT"] = None
+        logger.warning(
+            "STAT group: only %d features matched (%s) — disabled.",
+            len(stat_cols),
+            stat_cols,
+        )
+
+    # PROC — only available for AEEEM
+    if dataset_type.lower() == "aeeem" and len(proc_cols) >= 2:
+        groups["PROC"] = proc_cols
+        logger.info("PROC group: %d features matched — %s", len(proc_cols), proc_cols)
+    else:
+        groups["PROC"] = None
+        if dataset_type.lower() == "aeeem":
+            logger.warning(
+                "PROC group: only %d features matched (%s) — disabled.",
+                len(proc_cols),
+                proc_cols,
+            )
+        else:
+            logger.info("PROC group: skipped (not available for %s datasets).", dataset_type)
+
+    # ALL — union of matched features from all non-None groups
+    all_cols: list[str] = []
+    seen: set[str] = set()
+    for g in ("SIZE", "STAT", "PROC"):
+        if groups[g] is not None:
+            for c in groups[g]:
+                if c not in seen:
+                    all_cols.append(c)
+                    seen.add(c)
+
+    if len(all_cols) >= 2:
+        groups["ALL"] = all_cols
+        logger.info("ALL group: %d features", len(all_cols))
+    else:
+        # Fallback: use every numeric column except target
+        numeric_cols = [
+            c
+            for c in df.select_dtypes(include=["number"]).columns
+            if c != target_col
+        ]
+        groups["ALL"] = numeric_cols
+        logger.warning(
+            "ALL group: union too small; falling back to all %d numeric cols.",
+            len(numeric_cols),
+        )
+
+    # Log unmatched columns (potential data we're ignoring)
+    all_matched = set(all_cols)
+    unmatched = [c for c in feature_cols if c not in all_matched]
+    if unmatched:
+        logger.debug("Unmatched columns (not in any group): %s", unmatched)
+
+    return groups
