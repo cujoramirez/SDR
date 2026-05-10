@@ -1,5 +1,5 @@
 model,feature_group_a,feature_group_b,metric,n_datasets,mean_a,mean_b,wilcoxon_stat,p_value,significant,cliff_delta,magnitude,winner
-GBT,ALL,PROC,auc_pr,5,0.5047,0.5047,0.0,1.0,False,0.0,negligible,tie
-GBT,ALL,SIZE,auc_pr,18,0.6396,0.5933,18.0,0.00193,True,0.142,negligible,ALL
-GBT,ALL,STAT,auc_pr,18,0.6396,0.5953,27.0,0.0191,True,0.1327,negligible,ALL
-GBT,SIZE,STAT,auc_pr,18,0.5933,0.5953,84.0,0.966118,False,-0.0062,negligible,tie
+RF,ALL,PROC,auc_pr,5,0.4996,0.4996,0.0,1.0,False,0.0,negligible,tie
+RF,ALL,SIZE,auc_pr,18,0.6286,0.5947,47.0,0.09874,False,0.0802,negligible,tie
+RF,ALL,STAT,auc_pr,18,0.6286,0.5993,36.0,0.030365,True,0.0988,negligible,ALL
+RF,SIZE,STAT,auc_pr,18,0.5947,0.5993,76.0,0.701881,False,-0.0309,negligible,tie
