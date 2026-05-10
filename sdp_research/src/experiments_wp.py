@@ -279,6 +279,18 @@ def run_all_wp_experiments(
     ]
     group_cols = ["dataset", "feature_group", "model"]
 
+    # Legacy CSVs from earlier pipeline versions may lack newer metric
+    # columns (e.g. popt_at_20pct).  Pad missing columns with NaN so
+    # the aggregator works regardless of source vintage.
+    for mc in metric_cols:
+        if mc not in final.columns:
+            logger.warning(
+                "Column '%s' missing from %s — legacy results? "
+                "Filling with NaN; rerun experiments to populate it.",
+                mc, output_path,
+            )
+            final[mc] = np.nan
+
     summary_rows: list[dict] = []
     for keys, group in final.groupby(group_cols):
         row = dict(zip(group_cols, keys))
