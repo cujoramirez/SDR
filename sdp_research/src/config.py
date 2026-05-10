@@ -8,6 +8,7 @@ Author: SDP Research Pipeline
 """
 
 import os
+import platform
 from pathlib import Path
 
 # ==============================================================================
@@ -34,6 +35,27 @@ for _d in [PROCESSED_DIR, RESULTS_DIR, FIGURES_DIR]:
 RANDOM_STATE: int = 42
 CV_FOLDS: int = 10
 TEST_SIZE: float = 0.2
+
+# ==============================================================================
+# Parallelism — single source of truth for ``n_jobs``
+# ==============================================================================
+# ``OUTER_N_JOBS`` parallelises the GridSearchCV (one fit per candidate).
+# ``MODEL_THREADS`` is read by ``models.py`` and pins each estimator to
+# this many internal threads (avoiding oversubscription).
+#
+# The product ``OUTER_N_JOBS * MODEL_THREADS`` should be ≤ logical cores.
+# On Apple Silicon, we leave 2 logical cores free for the OS / Spotlight
+# / Time-Machine background work — otherwise CV jobs are paused mid-run
+# and runtime variance explodes.
+# ==============================================================================
+
+_LOGICAL_CORES = os.cpu_count() or 4
+_RESERVE = 2 if platform.system() == "Darwin" else 1
+OUTER_N_JOBS: int = int(os.environ.get(
+    "SDP_OUTER_N_JOBS", max(1, _LOGICAL_CORES - _RESERVE)
+))
+# MODEL_THREADS is also read directly by models.py via the env var.
+os.environ.setdefault("SDP_MODEL_THREADS", "1")
 
 # ==============================================================================
 # Dataset lists
@@ -253,6 +275,25 @@ PARAM_GRIDS: dict[str, dict] = {
     "NB": NB_PARAM_GRID,
     "SVM": SVM_PARAM_GRID,
 }
+
+# ------------------------------------------------------------------
+# Optional GPU baselines (registered at experiment-time when the
+# respective SDP_ENABLE_* env flag is set; see models.get_all_pipelines).
+# ------------------------------------------------------------------
+MLP_PARAM_GRID: dict = {
+    "clf__hidden": [32, 64, 128],
+    "clf__dropout": [0.0, 0.2, 0.4],
+    "clf__lr": [1e-3, 3e-4],
+    "clf__epochs": [80],
+}
+PARAM_GRIDS["MLP"] = MLP_PARAM_GRID
+
+# TabPFN is used zero-shot (no per-dataset gradient training); a
+# singleton grid keeps GridSearchCV happy without doing real tuning.
+TABPFN_PARAM_GRID: dict = {
+    "clf__n_estimators": [4],
+}
+PARAM_GRIDS["TabPFN"] = TABPFN_PARAM_GRID
 
 # ==============================================================================
 # Statistical testing thresholds

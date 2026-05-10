@@ -30,6 +30,7 @@ import shap
 
 from src.config import (
     FIGURES_DIR,
+    OUTER_N_JOBS,
     PARAM_GRIDS,
     RANDOM_STATE,
     RESULTS_DIR,
@@ -298,7 +299,7 @@ def run_shap_for_best_model(
             param_grid=param_grid,
             scoring="average_precision",
             cv=inner_cv,
-            n_jobs=-1,
+            n_jobs=OUTER_N_JOBS,
             refit=True,
             error_score=0.0,
         )

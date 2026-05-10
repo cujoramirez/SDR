@@ -38,26 +38,117 @@ EQ (Equinox), JDT, LC (Lucene), ML (Mylyn), PDE
 ## Environment Setup
 
 ### Prerequisites
-- Python 3.9 or later
-- pip (or conda)
+- Python **3.10 – 3.12** (tested on 3.12; the project's lock requires
+  ≥ 3.10 because of `pandas 2.2`).
+- A C/C++ compiler (Xcode CLT on macOS, MSVC Build Tools on Windows,
+  `gcc` on Linux).  XGBoost is the only dependency that requires a
+  native toolchain at install time.
 
-### Installation
+### Installation — macOS (Apple Silicon, M1–M5)
+
+The repo is verified to run on Apple Silicon.  Apple's `clang` does
+not ship OpenMP, and XGBoost links against `libomp`, so it is a hard
+prerequisite.
 
 ```bash
-# 1. Clone or download the sdp_research/ directory
+# 1. Toolchain (one-time)
+xcode-select --install                 # Apple's compiler / linker
+/bin/bash -c "$(curl -fsSL \
+  https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew install python@3.12 libomp        # Python + OpenMP for xgboost
+# (optional but useful: brew install cmake llvm git-lfs)
 
-# 2. Create a virtual environment (recommended)
-python -m venv venv
-# Windows:
-venv\Scripts\activate
-# macOS/Linux:
-source venv/bin/activate
+# 2. Project venv  (run from sdp_research/ )
+/opt/homebrew/bin/python3.12 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip wheel setuptools
 
-# 3. Install dependencies
+# 3. Install pinned dependencies (arm64 wheels are picked automatically)
+pip install -r requirements.txt
+
+# 4. (Once-off) make XGBoost find libomp at runtime if the link is
+#    missing on your machine.  Modern Homebrew normally handles this,
+#    but it is harmless to set:
+echo 'export DYLD_LIBRARY_PATH="/opt/homebrew/opt/libomp/lib:${DYLD_LIBRARY_PATH:-}"' \
+  >> ~/.zshrc && source ~/.zshrc
+```
+
+### Installation — Windows (legacy, RTX 3060 host)
+
+```powershell
+py -3.12 -m venv .venv
+.venv\Scripts\activate
+python -m pip install --upgrade pip wheel setuptools
 pip install -r requirements.txt
 ```
 
+### Installation — Linux
+
+```bash
+sudo apt-get install -y build-essential libgomp1 python3.12-venv  # Debian/Ubuntu
+python3.12 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+### Reproducibility / parallelism knobs (cross-platform)
+
+The pipeline reads three environment variables to pin behaviour:
+
+| Variable                | Default                          | What it controls                                  |
+|-------------------------|----------------------------------|---------------------------------------------------|
+| `SDP_OUTER_N_JOBS`      | `cpu_count() - 2` (Darwin)       | Parallel candidates inside `GridSearchCV`.        |
+| `SDP_MODEL_THREADS`     | `1`                              | Threads each estimator may use internally.        |
+| `SDP_XGB_DEVICE`        | `cpu`                            | XGBoost device.  `cuda` only on a NVIDIA host.    |
+| `SDP_XGB_TREE_METHOD`   | `hist`                           | XGBoost tree builder (`hist` is fastest on CPU).  |
+
+For a **bit-for-bit reproducible** run on macOS:
+
+```bash
+export PYTHONHASHSEED=0
+export OMP_NUM_THREADS=1
+export OPENBLAS_NUM_THREADS=1
+export MKL_NUM_THREADS=1
+export VECLIB_MAXIMUM_THREADS=1   # macOS Accelerate (BLAS) cap
+export SDP_OUTER_N_JOBS=1
+export SDP_MODEL_THREADS=1
+```
+
+The seven environment variables above + the pinned `RANDOM_STATE = 42`
+inside `src/config.py` are sufficient to reproduce results down to the
+last decimal across macOS / Windows / Linux.  When you only care about
+a *fast* reproducible-enough run, leave `SDP_OUTER_N_JOBS` at its
+default (8 on a 10-core M5) and accept ~1e-6 jitter from joblib's
+non-deterministic process scheduler.
+
 ---
+
+## Quick start (macOS Apple Silicon)
+
+```bash
+# From inside sdp_research/
+bash scripts/setup_macos.sh        # idempotent: brew, python@3.12, venv, pip
+make all                           # full reproduction (~45-60 min on M5)
+```
+
+The `Makefile` is the recommended entry point on every platform — it
+captures the canonical environment variables and target ordering.  Run
+`make help` to see all targets.  The most useful ones:
+
+| target            | what it does                                              |
+|-------------------|-----------------------------------------------------------|
+| `make setup-macos`| One-shot Apple-Silicon bootstrap                          |
+| `make install`    | `pip install -r requirements.txt` into `.venv`            |
+| `make test`       | `pytest tests/ -v`                                        |
+| `make wp`         | Within-project experiments                                |
+| `make cp`         | In-family Leave-One-Project-Out CP                        |
+| `make cfcp`       | Cross-**family** CP (Jureczko↔AEEEM↔NASA), opt-in         |
+| `make stats`      | Friedman / Wilcoxon / Cliff's δ tables                    |
+| `make shap`       | SHAP beeswarm + cross-dataset heatmap                    |
+| `make viz`        | All publication figures + ranking table                   |
+| `make all`        | All of the above, in order                                |
+| `make reproducible` | Same, but with full BLAS thread caps for bit-exactness  |
+| `make gpu-mlp`    | Adds the MPS-backed MLP baseline to the matrix            |
+| `make gpu-tabpfn` | Adds the TabPFN v2 foundation-model baseline              |
 
 ## Step-by-Step Reproduction Guide
 
@@ -199,6 +290,62 @@ Zenodo DOI: 10.5281/zenodo.6342328
 - imbalanced-learn: Lemaître et al., JMLR 2017
 
 ---
+
+## GPU acceleration on Apple Silicon (opt-in)
+
+XGBoost has no Metal/MPS backend, so the five baseline classifiers run
+on the CPU.  On a 10-core M-series chip with `tree_method="hist"` this
+is already faster than the same code on a CPU host with an attached
+RTX 3060 — for SDP-scale tabular data (≤ 10 k rows) the GPU round-trip
+overhead is the bottleneck, not compute.
+
+Two **optional** GPU-accelerated baselines are wired in for novelty:
+
+| Model     | Backend       | Activation flag             | Hyperparameters tuned   |
+|-----------|--------------|------------------------------|-------------------------|
+| MLP       | PyTorch / MPS | `SDP_ENABLE_MLP=1`           | hidden, dropout, lr     |
+| TabPFN v2 | PyTorch / MPS | `SDP_ENABLE_TABPFN=1`        | n_estimators (singleton)|
+
+Enable them by uncommenting the `torch` (and optionally `tabpfn`) lines
+in `requirements.txt`, then re-running `pip install -r requirements.txt`
+and:
+
+```bash
+make gpu-mlp           # adds MLP rows to wp_results_raw.csv / cp_results_raw.csv
+make gpu-tabpfn        # adds TabPFN rows
+```
+
+Both models share the same `imblearn.Pipeline` (scaler → SMOTE → clf)
+as the baselines and emit identical metric columns, so they slot
+straight into the existing `stats.py` and `visualizations.py` flow.
+
+## Cross-Family Cross-Project (CFCP) — beyond LOPO
+
+The default `experiments_cp.py` performs Leave-One-Project-Out *within*
+each family (Jureczko, AEEEM, NASA).  Setting `SDP_RUN_CFCP=1` (or
+running `make cfcp`) additionally trains on every project of family
+A and tests on every project of every other family — a strictly harder
+generalisation test that probes whether lightweight ML transfers
+across metric paradigms (CK ↔ process ↔ Halstead/McCabe).  Output goes
+to `results/tables/cfcp_results_raw.csv` with extra columns
+`train_family` and `test_family`.
+
+## Effort-aware metrics (Recall@20%LOC + Popt@20%)
+
+Two effort-aware metrics are reported per fold:
+
+* **Recall@20%LOC** — fraction of bugs found inside the cheapest 20% of
+  code (by LOC), ranked by predicted probability.  Higher is better.
+* **Popt@20%** — `(A_M − A_W) / (A_O − A_W)` where `A_M`, `A_O`, `A_W`
+  are the areas under the model / oracle / worst bug-discovery curves
+  in `[0, 0.20]` of cumulative LOC (Mende & Koschke 2009; Kamei et al.
+  2013).  Popt = 1 means the model matches the perfect ranking on the
+  20%-effort budget; 0 means the model is no better than ordering files
+  by ascending size.  `NaN` when LOC is unavailable.
+
+Both metrics live in `src/metrics.py` and are emitted as columns
+`recall_at_20pct_loc` and `popt_at_20pct` in `wp_results_raw.csv` /
+`cp_results_raw.csv`.
 
 ## Known Issues & Notes
 

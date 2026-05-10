@@ -109,6 +109,66 @@ def compute_balanced_accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
 # ==============================================================================
 
 
+def compute_popt_at_20pct(
+    y_true: pd.Series,
+    y_proba: np.ndarray,
+    loc_values: Optional[pd.Series],
+) -> float:
+    """
+    Effort-aware ``Popt@20%`` (Kamei et al. 2013; Mende & Koschke 2009).
+
+    ``Popt`` measures how close the model's bug-discovery curve, when
+    inspecting the cheapest-effort 20% of code, gets to the **oracle**
+    curve (perfect ranking by bug-density) relative to the **worst**
+    curve (LOC-ascending order, no defect signal).
+
+    Definition
+    ----------
+    Let ``A_M``, ``A_O``, ``A_W`` denote the area under each curve in
+    ``[0, 0.2]`` of cumulative LOC.  Then
+    ``Popt@20% = (A_M - A_W) / (A_O - A_W)``, clipped to ``[0, 1]``.
+
+    A score of 1 means the model matches the oracle on the 20%-effort
+    budget; 0 means the model is no better than ranking by file size.
+
+    Returns
+    -------
+    float
+        Popt in ``[0, 1]``, or ``np.nan`` if LOC is unavailable / the
+        denominator collapses (no positives, all-equal LOC).
+    """
+    if loc_values is None or loc_values.empty:
+        return np.nan
+    y = np.asarray(y_true, dtype=float)
+    p = np.asarray(y_proba, dtype=float)
+    loc = np.asarray(loc_values, dtype=float)
+    if y.sum() == 0 or loc.sum() == 0:
+        return np.nan
+
+    def _curve(order: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        # Always anchor the curves at (0, 0) so the trapezoid integral
+        # over the (0, 0.20] window is well-defined for short prefixes.
+        c_loc = np.concatenate(([0.0], np.cumsum(loc[order]) / loc.sum()))
+        c_bug = np.concatenate(([0.0], np.cumsum(y[order]) / y.sum()))
+        mask = c_loc <= 0.20 + 1e-12
+        if mask.sum() < 2:
+            return c_loc[:2], c_bug[:2]
+        return c_loc[mask], c_bug[mask]
+
+    a_model, b_model = _curve(np.argsort(-p, kind="stable"))
+    a_oracle, b_oracle = _curve(
+        np.argsort(-(y / np.maximum(loc, 1e-9)), kind="stable")
+    )
+    a_worst, b_worst = _curve(np.argsort(loc, kind="stable"))
+
+    auc = lambda x, fx: float(np.trapz(fx, x))  # noqa: E731
+    num = auc(a_model, b_model) - auc(a_worst, b_worst)
+    den = auc(a_oracle, b_oracle) - auc(a_worst, b_worst)
+    if den <= 0:
+        return np.nan
+    return float(np.clip(num / den, 0.0, 1.0))
+
+
 def compute_recall_at_20pct_loc(
     y_true: pd.Series,
     y_proba: np.ndarray,
@@ -197,7 +257,8 @@ def compute_all_metrics(
     -------
     dict[str, float]
         Keys: ``auc_roc``, ``auc_pr``, ``f1``, ``mcc``, ``precision``,
-        ``recall``, ``balanced_accuracy``, ``recall_at_20pct_loc``.
+        ``recall``, ``balanced_accuracy``, ``recall_at_20pct_loc``,
+        ``popt_at_20pct``.
     """
     return {
         "auc_roc": compute_auc_roc(y_true, y_proba),
@@ -208,6 +269,9 @@ def compute_all_metrics(
         "recall": compute_recall(y_true, y_pred),
         "balanced_accuracy": compute_balanced_accuracy(y_true, y_pred),
         "recall_at_20pct_loc": compute_recall_at_20pct_loc(
+            y_true, y_proba, loc_values
+        ),
+        "popt_at_20pct": compute_popt_at_20pct(
             y_true, y_proba, loc_values
         ),
     }

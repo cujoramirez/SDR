@@ -1,0 +1,41 @@
+# Top-level repository .gitignore — see sdp_research/.gitignore for
+# the project-internal rules.
+
+# OS junk
+.DS_Store
+Thumbs.db
+
+# IDE / tooling
+.vscode/
+.idea/
+.claude/
+
+# Python — mirrored here so root-level scripts also get cleaned
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+
+# Virtual environments at any depth
+.venv/
+venv/
+env/
+.env/
+
+# LaTeX intermediate artifacts (keep .tex / .bib / .pdf if checked in)
+*.aux
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.lof
+*.log
+*.lot
+*.out
+*.synctex.gz
+*.toc
+*.dvi
+
+# Logs / temp
+*.log
+.tmp/

@@ -15,6 +15,7 @@ Author: SDP Research Pipeline
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import time
 from copy import deepcopy
@@ -29,6 +30,7 @@ from tqdm import tqdm
 
 from src.config import (
     CV_FOLDS,
+    OUTER_N_JOBS,
     PARAM_GRIDS,
     RANDOM_STATE,
     RESULTS_DIR,
@@ -173,7 +175,7 @@ def run_cp_experiment(
         param_grid=param_grid,
         scoring="average_precision",
         cv=inner_cv,
-        n_jobs=-1,
+        n_jobs=OUTER_N_JOBS,
         refit=True,
         error_score=0.0,
     )
@@ -335,6 +337,124 @@ def run_all_cp_experiments(
     return final
 
 
+# ==============================================================================
+# Cross-Family Cross-Project (CFCP) — train on family A, test on family B≠A
+# ==============================================================================
+
+
+def run_cross_family_cp(
+    datasets: dict,
+    output_path: Optional[str] = None,
+) -> pd.DataFrame:
+    """
+    Train on every project of one family (e.g. Jureczko CK metrics)
+    and test on every project of every *other* family (AEEEM process,
+    NASA Halstead/McCabe).
+
+    This is a strictly harder generalisation test than the in-family
+    LOPO performed by :func:`run_all_cp_experiments`: the train and
+    test distributions differ in language paradigm, metric provenance,
+    and module granularity.  Performance here is informative about how
+    far a "lightweight" SDP model transfers across software ecosystems.
+
+    Parameters
+    ----------
+    datasets : dict
+        Same structure as :func:`run_all_cp_experiments`:
+        ``{name: (X, y, dataset_type, loc_col)}``.
+    output_path : str, optional
+        Defaults to ``results/tables/cfcp_results_raw.csv``.
+
+    Returns
+    -------
+    pd.DataFrame
+        One row per (train_family, test_project, feature_group, model).
+    """
+    if output_path is None:
+        output_path = str(RESULTS_DIR / "cfcp_results_raw.csv")
+
+    # Group datasets by family
+    families: dict[str, dict] = {}
+    for name, (X, y, ds_type, loc_col) in datasets.items():
+        families.setdefault(ds_type.lower(), {})[name] = (X, y, ds_type, loc_col)
+
+    if len(families) < 2:
+        logger.warning(
+            "CFCP requires ≥ 2 dataset families; got %d. Skipping.",
+            len(families),
+        )
+        return pd.DataFrame()
+
+    pipelines = get_all_pipelines()
+    rows: list[dict] = []
+
+    # Incremental mode
+    completed: set = set()
+    if Path(output_path).exists():
+        prior = pd.read_csv(output_path)
+        completed = set(zip(
+            prior["train_family"],
+            prior["test_dataset"],
+            prior["feature_group"],
+            prior["model"],
+        ))
+        rows.extend(prior.to_dict("records"))
+        logger.info("CFCP incremental: %d existing rows.", len(completed))
+
+    for tr_fam, tr_ds in families.items():
+        # The training family defines available feature groups
+        rep_name = next(iter(tr_ds))
+        rep_X, rep_y, rep_t, _ = tr_ds[rep_name]
+        target_col = rep_y.name if hasattr(rep_y, "name") and rep_y.name else "target"
+        df_tmp = rep_X.copy()
+        df_tmp[target_col] = rep_y
+        groups = get_feature_groups(df_tmp, rep_t, target_col)
+
+        for te_fam, te_ds in families.items():
+            if tr_fam == te_fam:
+                continue
+            for te_name, (teX, teY, _, lc) in tqdm(
+                te_ds.items(),
+                desc=f"CFCP [{tr_fam}->{te_fam}]",
+                leave=True,
+            ):
+                for grp_name, grp_cols in groups.items():
+                    if grp_cols is None:
+                        continue
+                    for mdl_name, pipe_template in pipelines.items():
+                        key = (tr_fam, te_name, grp_name, mdl_name)
+                        if key in completed:
+                            continue
+                        logger.info(
+                            "CFCP: train=%s -> test=%s | %s | %s",
+                            tr_fam, te_name, grp_name, mdl_name,
+                        )
+                        result = run_cp_experiment(
+                            train_datasets=tr_ds,
+                            test_dataset_name=te_name,
+                            test_X=teX,
+                            test_y=teY,
+                            feature_group=grp_name,
+                            feature_cols=grp_cols,
+                            model_name=mdl_name,
+                            pipeline=deepcopy(pipe_template),
+                            param_grid=PARAM_GRIDS[mdl_name],
+                            loc_col=lc,
+                        )
+                        if not result:
+                            continue
+                        result["train_family"] = tr_fam
+                        result["test_family"] = te_fam
+                        rows.append(result)
+                        # Crash-safe persist after every fit
+                        pd.DataFrame(rows).to_csv(output_path, index=False)
+
+    final = pd.DataFrame(rows)
+    final.to_csv(output_path, index=False)
+    logger.info("CFCP results → %s (%d rows)", output_path, len(final))
+    return final
+
+
 def _save_wp_cp_comparison(cp_df: pd.DataFrame) -> None:
     """
     Join CP results with WP summary to compute the performance gap.
@@ -388,6 +508,14 @@ if __name__ == "__main__":
         sys.exit(1)
 
     run_all_cp_experiments(datasets)
+
+    # Opt-in: cross-family CP (Jureczko↔AEEEM↔NASA).  Set
+    # SDP_RUN_CFCP=1 to enable; this adds ~10–15 min to the run.
+    if os.environ.get("SDP_RUN_CFCP", "0") == "1":
+        logger.info("-" * 60)
+        logger.info("CROSS-FAMILY CP started")
+        run_cross_family_cp(datasets)
+        logger.info("CROSS-FAMILY CP completed")
 
     logger.info("=" * 60)
     logger.info("CROSS-PROJECT EXPERIMENT  completed %s", datetime.now().isoformat())

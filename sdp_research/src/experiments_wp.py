@@ -33,6 +33,7 @@ from tqdm import tqdm
 
 from src.config import (
     CV_FOLDS,
+    OUTER_N_JOBS,
     PARAM_GRIDS,
     RANDOM_STATE,
     RESULTS_DIR,
@@ -127,7 +128,7 @@ def run_wp_experiment(
             param_grid=param_grid,
             scoring="average_precision",
             cv=inner_cv,
-            n_jobs=-1,
+            n_jobs=OUTER_N_JOBS,
             refit=True,
             error_score=0.0,
         )
@@ -273,7 +274,8 @@ def run_all_wp_experiments(
     # ---------- Summary table (mean ± std per combination) ----------
     metric_cols = [
         "auc_roc", "auc_pr", "f1", "mcc", "precision",
-        "recall", "balanced_accuracy", "recall_at_20pct_loc",
+        "recall", "balanced_accuracy",
+        "recall_at_20pct_loc", "popt_at_20pct",
     ]
     group_cols = ["dataset", "feature_group", "model"]
 
