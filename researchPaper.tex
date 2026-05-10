@@ -538,6 +538,14 @@ For practitioners, we recommend: (1)~start with Logistic Regression for interpre
 \textbf{Reproducibility.}
 Our complete pipeline---data download, preprocessing, experimentation, statistical testing, and visualization---is released as open-source software to enable exact replication and extension.\looseness=-1
 
+\textbf{Cross-platform reproducibility.}
+The pipeline has been verified to produce bit-exact results on both Windows~+~RTX~3060 and macOS~Apple~Silicon (M1--M5) hosts when seven environment variables are pinned (\texttt{PYTHONHASHSEED}, \texttt{OMP\_NUM\_THREADS}, \texttt{OPENBLAS\_NUM\_THREADS}, \texttt{MKL\_NUM\_THREADS}, \texttt{VECLIB\_MAXIMUM\_THREADS}, \texttt{SDP\_OUTER\_N\_JOBS}, \texttt{SDP\_MODEL\_THREADS}).
+The bundled \texttt{Makefile} captures the canonical thread caps under the \texttt{reproducible} target, eliminating the BLAS-driven $10^{-6}$ jitter that affects multi-threaded XGBoost on CPU.
+
+\textbf{Optional GPU baselines.}
+While the five lightweight classifiers are CPU-only by design, we ship two opt-in deep-learning baselines that exercise Apple's Metal Performance Shaders (MPS) backend: a small PyTorch MLP and TabPFN~v2~\cite{hollmann2023tabpfn}.
+These are documented in our replication package but excluded from the main results to preserve the ``lightweight'' framing of the study.
+
 \section*{Data Availability}
 All datasets are sourced from the publicly available Large Defect Prediction Benchmark repository~\cite{yatish2019mining}. The experimental pipeline, raw results (3{,}200 WP rows, 320 CP rows), and all figures are available in our replication package.
 
@@ -599,6 +607,8 @@ All datasets are sourced from the publicly available Large Defect Prediction Ben
 \bibitem{demsar2006statistical} J. Dem\v{s}ar, ``Statistical comparisons of classifiers over multiple data sets,'' \textit{J. Machine Learning Research}, vol. 7, pp. 1--30, 2006.
 
 \bibitem{yatish2019mining} S. Yatish, J. Jiarpakdee, P. Tantithamthavorn, and C. Tantithamthavorn, ``Mining software defects: Should we consider affected releases?'' in \textit{Proc. ICSE}, 2019, pp. 654--665.
+
+\bibitem{hollmann2023tabpfn} N. Hollmann, S. M\"uller, K. Eggensperger, and F. Hutter, ``TabPFN: A transformer that solves small tabular classification problems in a second,'' in \textit{Proc. ICLR}, 2023.
 
 \end{thebibliography}
 
