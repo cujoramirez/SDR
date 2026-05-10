@@ -161,7 +161,10 @@ def compute_popt_at_20pct(
     )
     a_worst, b_worst = _curve(np.argsort(loc, kind="stable"))
 
-    auc = lambda x, fx: float(np.trapz(fx, x))  # noqa: E731
+    # ``np.trapz`` was removed in NumPy 2.0 in favour of ``np.trapezoid``.
+    # Use whichever is present so the code works on both NumPy 1.x and 2.x.
+    _trap = getattr(np, "trapezoid", None) or getattr(np, "trapz")
+    auc = lambda x, fx: float(_trap(fx, x))  # noqa: E731
     num = auc(a_model, b_model) - auc(a_worst, b_worst)
     den = auc(a_oracle, b_oracle) - auc(a_worst, b_worst)
     if den <= 0:

@@ -17,6 +17,7 @@ from src.metrics import (
     compute_balanced_accuracy,
     compute_f1,
     compute_mcc,
+    compute_popt_at_20pct,
     compute_precision,
     compute_recall,
     compute_recall_at_20pct_loc,
@@ -140,6 +141,65 @@ class TestRecallAt20PctLOC:
 
 
 # ==============================================================================
+# Popt@20%
+# ==============================================================================
+
+
+class TestPoptAt20Pct:
+    def test_returns_nan_when_no_loc(self) -> None:
+        y_true = pd.Series([0, 1, 1])
+        y_proba = np.array([0.1, 0.9, 0.8])
+        assert np.isnan(compute_popt_at_20pct(y_true, y_proba, None))
+
+    def test_returns_nan_when_no_bugs(self) -> None:
+        y_true = pd.Series([0, 0, 0])
+        y_proba = np.array([0.5, 0.5, 0.5])
+        loc = pd.Series([100, 200, 300])
+        assert np.isnan(compute_popt_at_20pct(y_true, y_proba, loc))
+
+    def test_returns_nan_when_all_loc_zero(self) -> None:
+        y_true = pd.Series([0, 1, 1])
+        y_proba = np.array([0.1, 0.9, 0.8])
+        loc = pd.Series([0.0, 0.0, 0.0])
+        assert np.isnan(compute_popt_at_20pct(y_true, y_proba, loc))
+
+    # Test fixture: 20 equal-LOC modules, bugs at indices 18 and 19.
+    # Equal LOC keeps the 20%-effort prefix exactly 4 modules, and
+    # placing bugs at the *highest* indices means worst (LOC-ascending)
+    # ordering captures zero bugs in the prefix while oracle captures
+    # both, giving a non-degenerate denominator.
+
+    def test_score_is_in_unit_interval(self) -> None:
+        y_true = pd.Series([0] * 18 + [1, 1])
+        y_proba = np.linspace(0.0, 1.0, 20)
+        loc = pd.Series([10] * 20)
+        s = compute_popt_at_20pct(y_true, y_proba, loc)
+        assert 0.0 <= s <= 1.0
+
+    def test_perfect_oracle_alignment(self) -> None:
+        """
+        Model probability ordering = oracle (``bugs/loc``) ordering
+        ⇒ the model curve coincides with the oracle curve, so Popt = 1.
+        """
+        y_true = pd.Series([0] * 18 + [1, 1])
+        y_proba = np.array([0.01] * 18 + [0.99, 0.99])
+        loc = pd.Series([10] * 20)
+        s = compute_popt_at_20pct(y_true, y_proba, loc)
+        assert s == pytest.approx(1.0, abs=1e-6)
+
+    def test_adversarial_ranking_zero(self) -> None:
+        """
+        Model ranks bug-bearing modules LAST ⇒ model curve coincides
+        with the worst curve, so Popt collapses to 0.
+        """
+        y_true = pd.Series([0] * 18 + [1, 1])
+        y_proba = np.array([0.99] * 18 + [0.01, 0.01])
+        loc = pd.Series([10] * 20)
+        s = compute_popt_at_20pct(y_true, y_proba, loc)
+        assert s == pytest.approx(0.0, abs=1e-6)
+
+
+# ==============================================================================
 # compute_all_metrics
 # ==============================================================================
 
@@ -150,7 +210,8 @@ class TestComputeAllMetrics:
         result = compute_all_metrics(y_true, y_pred, y_proba)
         expected_keys = {
             "auc_roc", "auc_pr", "f1", "mcc", "precision",
-            "recall", "balanced_accuracy", "recall_at_20pct_loc",
+            "recall", "balanced_accuracy",
+            "recall_at_20pct_loc", "popt_at_20pct",
         }
         assert expected_keys == set(result.keys())
 
