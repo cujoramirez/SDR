@@ -64,7 +64,7 @@ Expected: Python 3.12.x, pytest is at `./.venv/bin/pytest`.
 
 Run:
 ```
-pytest tests/ -v
+python -m pytest tests/ -v
 ```
 
 Expected: `38 passed`. If anything fails, stop and resolve before proceeding — the integration plan assumes a green baseline.
@@ -180,7 +180,7 @@ TARGET_COLUMN_CANDIDATES: list[str] = [
 
 Run:
 ```
-pytest tests/ -v
+python -m pytest tests/ -v
 ```
 
 Expected: `38 passed`. Config additions are purely additive; no test should fail.
@@ -295,7 +295,7 @@ def test_bughunter_size_stat_groups_available():
 
 Run:
 ```
-pytest tests/test_features_new_families.py -v
+python -m pytest tests/test_features_new_families.py -v
 ```
 
 Expected: FAIL (3 tests fail) — `groups.get("JIT")` is None and `groups["JIT"]` raises KeyError because the JIT branch doesn't exist yet. The MJ12A and BugHunter tests may pass partially because `get_feature_groups` falls back to numeric columns; that's fine, the failing JIT test is the gate.
@@ -437,7 +437,7 @@ def get_feature_groups(
 
 Run:
 ```
-pytest tests/test_features_new_families.py -v
+python -m pytest tests/test_features_new_families.py -v
 ```
 
 Expected: 3 passed.
@@ -446,7 +446,7 @@ Expected: 3 passed.
 
 Run:
 ```
-pytest tests/ -v
+python -m pytest tests/ -v
 ```
 
 Expected: 41 passed (38 prior + 3 new).
@@ -551,7 +551,7 @@ def test_anchors_select_by_mean_and_median(tmp_path):
 
 Run:
 ```
-pytest tests/test_stats_multi_anchor.py -v
+python -m pytest tests/test_stats_multi_anchor.py -v
 ```
 
 Expected: FAIL — the current `generate_stats_report` writes a single anchor row without an `anchor_model` column.
@@ -621,7 +621,7 @@ In `sdp_research/src/stats.py`, locate the block starting at line 493 (`# --- RQ
 
 Run:
 ```
-pytest tests/test_stats_multi_anchor.py -v
+python -m pytest tests/test_stats_multi_anchor.py -v
 ```
 
 Expected: 2 passed.
@@ -630,7 +630,7 @@ Expected: 2 passed.
 
 Run:
 ```
-pytest tests/ -v
+python -m pytest tests/ -v
 ```
 
 Expected: 43 passed (41 from Task 2 + 2 new).
@@ -711,7 +711,7 @@ Find the LOC detection loop (currently around line 378). Add `"LT"` (JIT line-to
 
 Run:
 ```
-pytest tests/ -v
+python -m pytest tests/ -v
 ```
 
 Expected: 43 passed. (The new family dirs don't exist yet, so the loader simply skips them via the `if not ds_dir.exists(): continue` check on line 360.)
@@ -1125,7 +1125,7 @@ def test_parse_project_and_version():
 
 Run:
 ```
-pytest tests/test_loader_new_families.py -v
+python -m pytest tests/test_loader_new_families.py -v
 ```
 
 Expected: 3 passed. The version-filter is pure logic — fully testable before any download.
@@ -1311,7 +1311,7 @@ def test_jit_csv_loads_with_target(tmp_path):
 - [ ] **Step 5: Run tests**
 
 ```
-pytest tests/test_loader_new_families.py -v
+python -m pytest tests/test_loader_new_families.py -v
 ```
 
 Expected: 4 passed.
@@ -1532,7 +1532,7 @@ Expected: `Total datasets: ~38-46`, all six family types present.
 - [ ] **Step 3: Run full test suite**
 
 ```
-pytest tests/ -v
+python -m pytest tests/ -v
 ```
 
 Expected: 47 passed (43 prior + 1 JIT loader smoke test from Task 7 + 3 version-filter from Task 6). The exact number depends on whether new tests were added inside skipping logic.
@@ -2790,7 +2790,7 @@ Expected: clean working tree, 14-16 commits ahead of `origin/main` (counting Tas
 - [ ] **Step 2: Run the full test suite one more time**
 
 ```
-cd sdp_research && pytest tests/ -v
+cd sdp_research && python -m pytest tests/ -v
 ```
 
 Expected: 47+ passed (was 38, added 7 in tasks 2/3/6/7).
