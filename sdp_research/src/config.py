@@ -20,6 +20,9 @@ RAW_DIR = DATA_DIR / "raw"
 JURECZKO_RAW_DIR = RAW_DIR / "jureczko"
 AEEEM_RAW_DIR = RAW_DIR / "aeeem"
 NASA_RAW_DIR = RAW_DIR / "nasa"
+JIT_RAW_DIR = RAW_DIR / "jit"
+BUGHUNTER_RAW_DIR = RAW_DIR / "bughunter"
+MJ12A_RAW_DIR = RAW_DIR / "mj12a"
 PROCESSED_DIR = DATA_DIR / "processed"
 RESULTS_DIR = PROJECT_ROOT / "results" / "tables"
 FIGURES_DIR = PROJECT_ROOT / "results" / "figures"
@@ -86,6 +89,12 @@ NASA_DATASETS: list[str] = [
     "PC4",
 ]
 
+# Populated dynamically by download_data.py at first run; kept here so
+# experiments are reproducible if the raw dir is wiped.
+JIT_DATASETS: list[str] = []        # filled in by downloader
+BUGHUNTER_DATASETS: list[str] = []  # filled in by downloader
+MJ12A_DATASETS: list[str] = []      # filled in by downloader
+
 # ==============================================================================
 # Download URLs — primary source: awsm-research/Large-Defect-Prediction-Benchmark
 # ==============================================================================
@@ -99,6 +108,17 @@ NASA_URL_TEMPLATE = (
     f"{GITHUB_RAW_BASE}/NASA-defect-dataset/"
     "CleanedData/MDP/D%27%27/{name}.arff"
 )
+
+# Liu et al. ISSTA 2021 — JIT-Defects4J / GHPR
+JIT_GITHUB_BASE = "https://raw.githubusercontent.com/ZZR0/ISSTA21-JIT-DP/master"
+# Verified at implementation-time; fall back to alternate paths in downloader.
+
+# Ferenc et al. SQJ 2020 — BugHunter Unified Bug Dataset
+# Zenodo / PROMISE; specific URL resolved at downloader time.
+BUGHUNTER_BASE = "https://zenodo.org/record/3693512"  # verify at runtime
+
+# Madeyski & Jureczko SQJ 2015 — MJ12A / PropProjects
+MJ12A_BASE = "https://madeyski.e-informatyka.pl/download"  # verify at runtime
 
 # ==============================================================================
 # Metric (feature) group definitions
@@ -187,6 +207,26 @@ STAT_FEATURES: list[str] = [
     "NUM_UNIQUE_OPERATORS",
 ]
 
+# Kamei et al. 2013 — 14 commit-level metrics for just-in-time defect prediction.
+# These metrics are ORTHOGONAL to SIZE/STAT/PROC and only available on the
+# `jit` family. See features.py: only JIT-typed datasets expose this group.
+JIT_FEATURES: list[str] = [
+    "NS",     # Number of modified subsystems
+    "NM",     # Number of modified directories
+    "ND",     # Number of modified files
+    "LA",     # Lines added
+    "LD",     # Lines deleted
+    "LT",     # Lines of code total at commit time (effort proxy)
+    "AGE",    # Average time interval between last and current change
+    "NUC",    # Number of unique changes to modified files
+    "EXP",    # Developer experience (number of prior changes)
+    "REXP",   # Recent developer experience
+    "SEXP",   # Subsystem experience
+    "NDEV",   # Number of developers who changed modified files
+    "FIX",    # Whether commit is a bug fix
+    "ENT",    # Entropy / change scatter
+]
+
 PROC_FEATURES: list[str] = [
     # Generic names (community conventions)
     "numberOfRevisions",
@@ -225,12 +265,16 @@ TARGET_COLUMN_CANDIDATES: list[str] = [
     "bug",
     "bugs",
     "defects",
+    "defect",        # added — singular form for some JIT datasets
+    "defective",     # added — explicit name for some Java datasets
     "problems",
     "class",
     "Defective",
     "label",
     "isDefective",
     "isBuggy",
+    "buggy",         # added — common JIT/BugHunter form
+    "contains_bug",  # added — GHPR target column
     "RealBugs",
 ]
 
