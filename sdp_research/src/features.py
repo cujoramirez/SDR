@@ -16,7 +16,7 @@ from typing import Optional
 
 import pandas as pd
 
-from src.config import SIZE_FEATURES, STAT_FEATURES, PROC_FEATURES
+from src.config import SIZE_FEATURES, STAT_FEATURES, PROC_FEATURES, JIT_FEATURES
 
 logger = logging.getLogger(__name__)
 
@@ -60,39 +60,48 @@ def get_feature_groups(
     """
     Determine which metric groups are available for a given DataFrame.
 
-    Parameters
-    ----------
-    df : pd.DataFrame
-        The full dataset (features + target).
-    dataset_type : str
-        ``'jureczko'`` or ``'aeeem'``.
-    target_col : str
-        Name of the target column (excluded from feature lists).
-
-    Returns
+    Routing
     -------
-    dict[str, Optional[list[str]]]
-        Mapping from group name (``'SIZE'``, ``'STAT'``, ``'PROC'``,
-        ``'ALL'``) to a list of matched column names, or ``None`` if
-        the group is unavailable for this dataset type.
+    * `jureczko`, `nasa`, `bughunter` → SIZE + STAT (no PROC).
+    * `aeeem`, `mj12a`                → SIZE + STAT + PROC.
+    * `jit`                           → JIT only (orthogonal feature group).
 
-    Notes
-    -----
-    * For Jureczko datasets, PROC is always ``None`` (process metrics
-      not collected).
-    * The ``'ALL'`` group is the union of all non-None groups.
-    * A group is set to ``None`` if fewer than 2 columns match, to avoid
-      degenerate single-feature experiments.
+    JIT is ORTHOGONAL: only the `jit` family exposes the JIT group, and
+    JIT datasets do not contribute to SIZE/STAT/PROC. This keeps Friedman
+    feature-group tests defensible by never mixing commit-level Kamei
+    metrics with class-level CK metrics inside the same group.
     """
     feature_cols = [c for c in df.columns if c != target_col]
+    ds_type_lower = dataset_type.lower()
 
+    groups: dict[str, Optional[list[str]]] = {}
+
+    if ds_type_lower == "jit":
+        jit_cols = _match_columns(JIT_FEATURES, feature_cols)
+        groups["SIZE"] = None
+        groups["STAT"] = None
+        groups["PROC"] = None
+        if len(jit_cols) >= 2:
+            groups["JIT"] = jit_cols
+            groups["ALL"] = jit_cols
+            logger.info("JIT group: %d features matched — %s", len(jit_cols), jit_cols)
+        else:
+            groups["JIT"] = None
+            groups["ALL"] = None
+            logger.warning(
+                "JIT group: only %d features matched (%s) — disabled.",
+                len(jit_cols),
+                jit_cols,
+            )
+        return groups
+
+    # All non-JIT families: SIZE / STAT / PROC routing
     size_cols = _match_columns(SIZE_FEATURES, feature_cols)
     stat_cols = _match_columns(STAT_FEATURES, feature_cols)
     proc_cols = _match_columns(PROC_FEATURES, feature_cols)
 
-    groups: dict[str, Optional[list[str]]] = {}
+    groups["JIT"] = None  # never populated for non-JIT families
 
-    # SIZE
     if len(size_cols) >= 2:
         groups["SIZE"] = size_cols
         logger.info("SIZE group: %d features matched — %s", len(size_cols), size_cols)
@@ -104,7 +113,6 @@ def get_feature_groups(
             size_cols,
         )
 
-    # STAT
     if len(stat_cols) >= 2:
         groups["STAT"] = stat_cols
         logger.info("STAT group: %d features matched — %s", len(stat_cols), stat_cols)
@@ -116,13 +124,14 @@ def get_feature_groups(
             stat_cols,
         )
 
-    # PROC — only available for AEEEM
-    if dataset_type.lower() == "aeeem" and len(proc_cols) >= 2:
+    # PROC is now available on aeeem AND mj12a
+    proc_eligible = ds_type_lower in ("aeeem", "mj12a")
+    if proc_eligible and len(proc_cols) >= 2:
         groups["PROC"] = proc_cols
         logger.info("PROC group: %d features matched — %s", len(proc_cols), proc_cols)
     else:
         groups["PROC"] = None
-        if dataset_type.lower() == "aeeem":
+        if proc_eligible:
             logger.warning(
                 "PROC group: only %d features matched (%s) — disabled.",
                 len(proc_cols),
@@ -131,7 +140,7 @@ def get_feature_groups(
         else:
             logger.info("PROC group: skipped (not available for %s datasets).", dataset_type)
 
-    # ALL — union of matched features from all non-None groups
+    # ALL — union of matched features from all non-None non-JIT groups
     all_cols: list[str] = []
     seen: set[str] = set()
     for g in ("SIZE", "STAT", "PROC"):
@@ -145,7 +154,7 @@ def get_feature_groups(
         groups["ALL"] = all_cols
         logger.info("ALL group: %d features", len(all_cols))
     else:
-        # Fallback: use every numeric column except target
+        # Fallback: every numeric column except target
         numeric_cols = [
             c
             for c in df.select_dtypes(include=["number"]).columns
@@ -157,7 +166,6 @@ def get_feature_groups(
             len(numeric_cols),
         )
 
-    # Log unmatched columns (potential data we're ignoring)
     all_matched = set(all_cols)
     unmatched = [c for c in feature_cols if c not in all_matched]
     if unmatched:
