@@ -83,7 +83,7 @@ def get_feature_groups(
         groups["PROC"] = None
         if len(jit_cols) >= 2:
             groups["JIT"] = jit_cols
-            groups["ALL"] = jit_cols
+            groups["ALL"] = list(jit_cols)  # defensive copy: avoid aliasing JIT and ALL
             logger.info("JIT group: %d features matched — %s", len(jit_cols), jit_cols)
         else:
             groups["JIT"] = None
@@ -93,6 +93,11 @@ def get_feature_groups(
                 len(jit_cols),
                 jit_cols,
             )
+        # Log unmatched JIT columns (parity with non-JIT path)
+        matched = set(jit_cols) if jit_cols else set()
+        unmatched = [c for c in feature_cols if c not in matched]
+        if unmatched:
+            logger.debug("Unmatched JIT columns (not in JIT_FEATURES): %s", unmatched)
         return groups
 
     # All non-JIT families: SIZE / STAT / PROC routing
