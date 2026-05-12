@@ -110,15 +110,16 @@ NASA_URL_TEMPLATE = (
 )
 
 # Liu et al. ISSTA 2021 — JIT-Defects4J / GHPR
+# URL is resolved by data/download_data.py at runtime (Task 7); see plan.
 JIT_GITHUB_BASE = "https://raw.githubusercontent.com/ZZR0/ISSTA21-JIT-DP/master"
-# Verified at implementation-time; fall back to alternate paths in downloader.
 
 # Ferenc et al. SQJ 2020 — BugHunter Unified Bug Dataset
-# Zenodo / PROMISE; specific URL resolved at downloader time.
-BUGHUNTER_BASE = "https://zenodo.org/record/3693512"  # verify at runtime
+# Specific URL is resolved by data/download_data.py at runtime (Task 5).
+BUGHUNTER_BASE = "https://zenodo.org/record/3693512"
 
 # Madeyski & Jureczko SQJ 2015 — MJ12A / PropProjects
-MJ12A_BASE = "https://madeyski.e-informatyka.pl/download"  # verify at runtime
+# Specific URL is resolved by data/download_data.py at runtime (Task 6).
+MJ12A_BASE = "https://madeyski.e-informatyka.pl/download"
 
 # ==============================================================================
 # Metric (feature) group definitions
@@ -269,7 +270,6 @@ TARGET_COLUMN_CANDIDATES: list[str] = [
     "defective",     # added — explicit name for some Java datasets
     "problems",
     "class",
-    "Defective",
     "label",
     "isDefective",
     "isBuggy",
