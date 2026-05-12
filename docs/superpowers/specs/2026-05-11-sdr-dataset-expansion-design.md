@@ -53,7 +53,7 @@ sdp_research/data/raw/
 - New dataset lists: `JIT_DATASETS`, `BUGHUNTER_DATASETS`, `MJ12A_DATASETS` — populated from discovery during the first download then materialized for reproducibility.
 - New URL base constants: `JIT_GITHUB_BASE`, `BUGHUNTER_BASE`, `MJ12A_BASE`. (Renamed from spec draft's `*_URL_TEMPLATE` — these are base URLs, not format strings, so `_BASE` is more accurate. The plan locked the final names.)
 - New `JIT_FEATURES` list (the 14 Kamei metrics): `NS, NM, ND, LA, LD, LT, AGE, NUC, EXP, REXP, SEXP, NDEV, FIX, ENT`. Placed near existing `SIZE_FEATURES`/`STAT_FEATURES`/`PROC_FEATURES`.
-- Extend `TARGET_COLUMN_CANDIDATES` with `contains_bug`, `buggy`, `defect`, `defective`.
+- Extend `TARGET_COLUMN_CANDIDATES` with `defect`, `defective`, `buggy`, `contains_bug`. Also remove the pre-existing `Defective` entry, which is shadowed by the lowercase `defective` via case-insensitive matching in `preprocess.detect_target_column()`.
 - Extend LOC column candidates with JIT-specific names (`LT` as the effort denominator for Recall@20%LOC).
 
 ### `src/features.py` — `get_feature_groups()` extension
