@@ -490,36 +490,60 @@ def generate_stats_report(
     else:
         logger.warning("Friedman model test skipped: %s", fr_model["error"])
 
-    # --- RQ2 Friedman omnibus (feature group comparison, best model) ---
-    metric_col_fr = f"auc_pr_mean" if "auc_pr_mean" in wp_results.columns else "auc_pr"
-    best_model_fr = wp_results.groupby("model")[metric_col_fr].median().idxmax()
-    # Exclude PROC (only available for AEEEM \u2192 too few datasets)
+    # --- RQ2 Friedman omnibus (feature group comparison) ---
+    # Multi-anchor reporting (Q4=C): run the test once anchored on the
+    # best-MEAN model and once on the best-MEDIAN model. If they agree,
+    # both rows are identical; if they disagree, the paper reports both
+    # p-values honestly rather than papering over a brittle choice.
+    metric_col_fr = "auc_pr_mean" if "auc_pr_mean" in wp_results.columns else "auc_pr"
+    # Exclude PROC (historically only AEEEM; mj12a joins it now but the
+    # exclusion logic stays \u2014 PROC is still a different reference set
+    # across families and inflates the n_classifier count unevenly).
     fg_df = wp_results[wp_results["feature_group"] != "PROC"]
-    fr_fg = friedman_nemenyi_test(
-        fg_df, group_col="feature_group", feature_group=None,
-        model=best_model_fr,
-    )
-    if "error" not in fr_fg:
-        print(f"\n===== RQ2: Friedman + Nemenyi (Feature Groups, model={best_model_fr}) =====")
-        print(f"Friedman \u03c7\u00b2 = {fr_fg['friedman_stat']:.3f}, "
-              f"p = {fr_fg['friedman_p']:.6f} "
-              f"{'(significant)' if fr_fg['significant'] else '(not significant)'}")
-        print(f"Nemenyi CD = {fr_fg['cd']:.3f}  (\u03b1 = {fr_fg['alpha']})")
-        print("Average ranks (lower = better):")
-        for nm, rk in sorted(fr_fg["avg_ranks"].items(), key=lambda x: x[1]):
-            print(f"  {nm}: {rk:.3f}")
 
-        fg_fr_df = pd.DataFrame([
-            {"feature_group": nm, "avg_rank": round(rk, 4)}
-            for nm, rk in sorted(fr_fg["avg_ranks"].items(), key=lambda x: x[1])
-        ])
-        fg_fr_df["cd"] = round(fr_fg["cd"], 4)
-        fg_fr_df["friedman_p"] = round(fr_fg["friedman_p"], 6)
-        fg_fr_df["best_model"] = best_model_fr
+    anchor_by_mean = wp_results.groupby("model")[metric_col_fr].mean().idxmax()
+    anchor_by_median = wp_results.groupby("model")[metric_col_fr].median().idxmax()
+    anchors = [("mean", anchor_by_mean), ("median", anchor_by_median)]
+
+    fg_rows: list[dict] = []
+    printed_header = False
+    for anchor_kind, anchor_model in anchors:
+        fr_fg = friedman_nemenyi_test(
+            fg_df, group_col="feature_group", feature_group=None,
+            model=anchor_model,
+        )
+        if "error" in fr_fg:
+            logger.warning(
+                "Friedman feature-group test skipped (anchor=%s/%s): %s",
+                anchor_kind, anchor_model, fr_fg["error"],
+            )
+            continue
+        if not printed_header:
+            print(f"\n===== RQ2: Friedman + Nemenyi (Feature Groups, multi-anchor) =====")
+            printed_header = True
+        print(
+            f"Anchor={anchor_kind}({anchor_model}): "
+            f"\u03c7\u00b2={fr_fg['friedman_stat']:.3f}, "
+            f"p={fr_fg['friedman_p']:.6f}  "
+            f"{'(sig)' if fr_fg['significant'] else '(not sig)'}  "
+            f"CD={fr_fg['cd']:.3f}"
+        )
+        for nm, rk in sorted(fr_fg["avg_ranks"].items(), key=lambda x: x[1]):
+            fg_rows.append({
+                "feature_group": nm,
+                "avg_rank": round(rk, 4),
+                "cd": round(fr_fg["cd"], 4),
+                "friedman_p": round(fr_fg["friedman_p"], 6),
+                "anchor_kind": anchor_kind,
+                "anchor_model": anchor_model,
+            })
+
+    if fg_rows:
+        fg_fr_df = pd.DataFrame(fg_rows)
         fg_fr_df.to_csv(out / "friedman_feature_ranks.csv", index=False)
         logger.info("Saved %s", out / "friedman_feature_ranks.csv")
     else:
-        logger.warning("Friedman feature-group test skipped: %s", fr_fg["error"])
+        logger.warning("No Friedman feature-group rows emitted under either anchor.")
 
     # --- RQ4: WP vs CP ---
     if cp_results is not None and not cp_results.empty:
