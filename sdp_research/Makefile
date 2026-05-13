@@ -84,6 +84,9 @@ gpu-tabpfn:                 ## Add TabPFN v2 foundation-model baseline
 	$(ACTIVATE) && SDP_ENABLE_TABPFN=1 $(PY) -m src.experiments_wp && \
 	  SDP_ENABLE_TABPFN=1 $(PY) -m src.experiments_cp
 
+gpu-cfcp:                   ## TabPFN on cross-family CP (combine cfcp + gpu-tabpfn)
+	$(ACTIVATE) && SDP_RUN_CFCP=1 SDP_ENABLE_TABPFN=1 $(PY) -m src.experiments_cp
+
 # ---- maintenance ------------------------------------------------------------
 
 clean:                      ## Remove __pycache__ and *.pyc only

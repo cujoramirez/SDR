@@ -346,7 +346,15 @@ def _load_all_datasets() -> dict:
 
     Returns dict ``{name: (X, y, dataset_type, loc_col)}``.
     """
-    from src.config import JURECZKO_RAW_DIR, AEEEM_RAW_DIR, NASA_RAW_DIR, PROCESSED_DIR
+    from src.config import (
+        JURECZKO_RAW_DIR,
+        AEEEM_RAW_DIR,
+        NASA_RAW_DIR,
+        JIT_RAW_DIR,
+        BUGHUNTER_RAW_DIR,
+        MJ12A_RAW_DIR,
+        PROCESSED_DIR,
+    )
 
     loader = DatasetLoader()
     datasets: dict = {}
@@ -356,6 +364,9 @@ def _load_all_datasets() -> dict:
         (JURECZKO_RAW_DIR, "jureczko", None),
         (AEEEM_RAW_DIR, "aeeem", None),
         (NASA_RAW_DIR, "nasa", None),
+        (JIT_RAW_DIR, "jit", None),
+        (BUGHUNTER_RAW_DIR, "bughunter", None),
+        (MJ12A_RAW_DIR, "mj12a", None),
     ]:
         if not ds_dir.exists():
             continue
@@ -376,7 +387,8 @@ def _load_all_datasets() -> dict:
                 # Detect LOC column
                 loc_col = None
                 for candidate in ["loc", "linesOfCode", "LOC", "TLOC", "numberOfLinesOfCode",
-                                  "LOC_TOTAL", "NUMBER_OF_LINES", "LOC_EXECUTABLE"]:
+                                  "LOC_TOTAL", "NUMBER_OF_LINES", "LOC_EXECUTABLE",
+                                  "LT", "LA", "LD"]:
                     lc = {c.lower(): c for c in X.columns}
                     if candidate.lower() in lc:
                         loc_col = lc[candidate.lower()]
