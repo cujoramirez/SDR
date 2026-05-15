@@ -312,6 +312,26 @@ SVM_PARAM_GRID: dict = {
     "clf__gamma": ["scale", "auto"],
 }
 
+# Singleton grid used in place of SVM_PARAM_GRID when n_train exceeds
+# SVM_LARGE_DATASET_THRESHOLD. RBF-kernel SVC is O(n^2) - O(n^3) per
+# fit; a 6-point hyperparameter search × 3-fold inner CV × 10 outer
+# folds = 180 fits per (dataset, group, model), which on
+# BugHunter (elasticsearch 26k, hazelcast 21k) and the large JIT
+# projects (qt 24k, openstack 23k, go 19k, gerrit 15k, platform 11k)
+# extends a single (dataset, group, model) to >2h of wall clock.
+# Falling back to sklearn defaults (C=1.0, gamma='scale') keeps SVM
+# in the model matrix while bounding compute. Documented in the
+# paper's threats-to-validity.
+SVM_PARAM_GRID_LIGHT: dict = {
+    "clf__C": [1.0],
+    "clf__kernel": ["rbf"],
+    "clf__gamma": ["scale"],
+}
+
+SVM_LARGE_DATASET_THRESHOLD = int(
+    os.environ.get("SDP_SVM_LARGE_DATASET_THRESHOLD", "5000")
+)
+
 PARAM_GRIDS: dict[str, dict] = {
     "LR": LR_PARAM_GRID,
     "RF": RF_PARAM_GRID,
@@ -319,6 +339,20 @@ PARAM_GRIDS: dict[str, dict] = {
     "NB": NB_PARAM_GRID,
     "SVM": SVM_PARAM_GRID,
 }
+
+
+def resolve_param_grid(model_name: str, n_train: int) -> dict:
+    """
+    Return the appropriate GridSearchCV grid for a (model, train-size) pair.
+
+    SVM falls back to the singleton ``SVM_PARAM_GRID_LIGHT`` when
+    ``n_train`` exceeds ``SVM_LARGE_DATASET_THRESHOLD`` (default 5000,
+    overridable via ``SDP_SVM_LARGE_DATASET_THRESHOLD``). All other
+    models always use their full grid.
+    """
+    if model_name == "SVM" and n_train > SVM_LARGE_DATASET_THRESHOLD:
+        return SVM_PARAM_GRID_LIGHT
+    return PARAM_GRIDS[model_name]
 
 # ------------------------------------------------------------------
 # Optional GPU baselines (registered at experiment-time when the

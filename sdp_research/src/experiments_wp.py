@@ -40,6 +40,7 @@ from src.config import (
     LOG_FILE,
     LOG_FORMAT,
     LOG_DATEFMT,
+    resolve_param_grid,
 )
 from src.features import get_feature_groups
 from src.metrics import compute_all_metrics, dummy_baseline_metrics
@@ -250,7 +251,7 @@ def run_all_wp_experiments(
                     feature_cols=grp_cols,
                     model_name=mdl_name,
                     pipeline=deepcopy(pipe_template),
-                    param_grid=PARAM_GRIDS[mdl_name],
+                    param_grid=resolve_param_grid(mdl_name, len(X)),
                     loc_col=loc_col,
                     cv_folds=cv_folds,
                 )
