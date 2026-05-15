@@ -345,6 +345,12 @@ def _load_all_datasets() -> dict:
     Load all downloaded datasets from ``data/processed/`` (or ``data/raw/``).
 
     Returns dict ``{name: (X, y, dataset_type, loc_col)}``.
+
+    Cross-family CSV-stem collisions (e.g. ``jdt`` in both AEEEM and JIT,
+    or ``ant-1.7`` in both Jureczko and MJ12A) are disambiguated by
+    prefixing the later-loaded family's entry with ``{family}_``. The
+    iteration order jureczko → aeeem → nasa → jit → bughunter → mj12a
+    means the earliest-loaded family keeps the bare project name.
     """
     from src.config import (
         JURECZKO_RAW_DIR,
@@ -359,19 +365,35 @@ def _load_all_datasets() -> dict:
     loader = DatasetLoader()
     datasets: dict = {}
 
+    family_dirs = [
+        (JURECZKO_RAW_DIR, "jureczko"),
+        (AEEEM_RAW_DIR, "aeeem"),
+        (NASA_RAW_DIR, "nasa"),
+        (JIT_RAW_DIR, "jit"),
+        (BUGHUNTER_RAW_DIR, "bughunter"),
+        (MJ12A_RAW_DIR, "mj12a"),
+    ]
+
+    stem_count: dict[str, int] = {}
+    for ds_dir, _ in family_dirs:
+        if not ds_dir.exists():
+            continue
+        for csv_path in ds_dir.glob("*.csv"):
+            stem_count[csv_path.stem] = stem_count.get(csv_path.stem, 0) + 1
+
+    claimed_stems: set[str] = set()
+
     # Prefer processed if available, else raw
-    for ds_dir, ds_type, names in [
-        (JURECZKO_RAW_DIR, "jureczko", None),
-        (AEEEM_RAW_DIR, "aeeem", None),
-        (NASA_RAW_DIR, "nasa", None),
-        (JIT_RAW_DIR, "jit", None),
-        (BUGHUNTER_RAW_DIR, "bughunter", None),
-        (MJ12A_RAW_DIR, "mj12a", None),
-    ]:
+    for ds_dir, ds_type in family_dirs:
         if not ds_dir.exists():
             continue
         for csv_path in sorted(ds_dir.glob("*.csv")):
-            ds_name = csv_path.stem
+            stem = csv_path.stem
+            if stem_count.get(stem, 1) > 1 and stem in claimed_stems:
+                ds_name = f"{ds_type}_{stem}"
+            else:
+                ds_name = stem
+                claimed_stems.add(stem)
             try:
                 df = loader.load(csv_path, source="csv")
                 target_col = loader.detect_target_column(df)

@@ -874,8 +874,17 @@ def _detect_metric_groups(df: pd.DataFrame, ds_type: str) -> str:
     return ",".join(available)
 
 
-def _inventory_row(path: Path, source_label: str, ds_type: str) -> Optional[dict]:
-    """Build one inventory row for a dataset CSV."""
+def _inventory_row(
+    path: Path,
+    source_label: str,
+    ds_type: str,
+    dataset_name: Optional[str] = None,
+) -> Optional[dict]:
+    """Build one inventory row for a dataset CSV.
+
+    ``dataset_name`` falls back to ``path.stem``; callers responsible for
+    cross-family disambiguation should pass an explicit value.
+    """
     try:
         df = pd.read_csv(path)
         target = _detect_target(df)
@@ -893,7 +902,7 @@ def _inventory_row(path: Path, source_label: str, ds_type: str) -> Optional[dict
                 binary = (col.fillna(0).astype(float) > 0).astype(int)
             defect_rate = binary.mean()
         return {
-            "dataset_name": path.stem,
+            "dataset_name": dataset_name if dataset_name is not None else path.stem,
             "source": source_label,
             "n_samples": len(df),
             "n_features": df.shape[1] - 1,
@@ -917,6 +926,12 @@ def build_inventory(
     """
     Build a summary DataFrame for all downloaded datasets.
 
+    Cross-family CSV-stem collisions are disambiguated by prefixing the
+    later-loaded family's entry with ``{family}_``, matching the rule
+    used by ``experiments_wp._load_all_datasets``. The Jureczko family
+    loads first, so e.g. Jureczko ``ant-1.7`` keeps the bare name and
+    the MJ12A counterpart becomes ``mj12a_ant-1.7``.
+
     Columns: dataset_name, source, n_samples, n_features,
              defect_rate, missing_pct, available_metric_groups
     """
@@ -929,10 +944,22 @@ def build_inventory(
         (mj12a_paths or [], "MJ12A (Madeyski-Jureczko, 2015)", "mj12a"),
     ]
 
+    stem_count: dict[str, int] = {}
+    for paths, _, _ in families:
+        for path in paths:
+            stem_count[path.stem] = stem_count.get(path.stem, 0) + 1
+
+    claimed_stems: set[str] = set()
     rows: list[dict] = []
     for paths, label, ds_type in families:
         for path in paths:
-            row = _inventory_row(path, label, ds_type)
+            stem = path.stem
+            if stem_count.get(stem, 1) > 1 and stem in claimed_stems:
+                ds_name = f"{ds_type}_{stem}"
+            else:
+                ds_name = stem
+                claimed_stems.add(stem)
+            row = _inventory_row(path, label, ds_type, dataset_name=ds_name)
             if row:
                 rows.append(row)
 
