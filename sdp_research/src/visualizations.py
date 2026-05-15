@@ -11,6 +11,9 @@ Generates
 6. Dataset characteristics summary chart
 7. Multi-metric radar chart (model comparison)
 8. Ranking table CSV
+9. Cross-family CP heatmap (CFCP)
+10. TabPFN vs GBT scatter + summary CSV
+11. Feature-group anchor comparison
 
 Can be executed as a script:
     ``python -m src.visualizations``
@@ -43,6 +46,7 @@ from src.config import (
     LOG_DATEFMT,
     LOG_FILE,
     LOG_FORMAT,
+    PROJECT_ROOT,
 )
 
 logger = logging.getLogger(__name__)
@@ -569,7 +573,264 @@ def generate_ranking_table(
 
 
 # ======================================================================
-# Master generator
+# 9. X+ Visualizations
+# ======================================================================
+
+def plot_cfcp_heatmap(
+    cfcp_csv: Optional[Path] = None,
+    out_path: Optional[Path] = None,
+) -> None:
+    """
+    6x6 heatmap of cross-family AUC-PR transfer.
+    Cell (i, j) = median AUC-PR when training on family i, testing on family j.
+    Diagonal filled from in-family CP results (LOPO).
+    """
+    if cfcp_csv is None:
+        cfcp_csv = RESULTS_DIR / "cfcp_results_raw.csv"
+    if out_path is None:
+        out_path = FIGURES_DIR / "cfcp_heatmap.png"
+
+    if not cfcp_csv.exists():
+        logger.warning("CFCP results not found at %s — skipping heatmap.", cfcp_csv)
+        return
+
+    cfcp = pd.read_csv(cfcp_csv)
+    if "feature_group" not in cfcp.columns:
+        logger.warning("CFCP results missing feature_group column — skipping heatmap.")
+        return
+
+    cfcp_all = cfcp[cfcp["feature_group"] == "ALL"]
+    if cfcp_all.empty:
+        logger.warning("CFCP results empty for ALL feature group — skipping heatmap.")
+        return
+
+    pivot = cfcp_all.pivot_table(
+        index="train_family",
+        columns="test_family",
+        values="auc_pr",
+        aggfunc="median",
+    )
+    if pivot.empty:
+        logger.warning("CFCP pivot table is empty — skipping heatmap.")
+        return
+
+    cp_csv = RESULTS_DIR / "cp_results_raw.csv"
+    if cp_csv.exists():
+        cp = pd.read_csv(cp_csv)
+        if "test_dataset" in cp.columns:
+            from src.experiments_wp import _load_all_datasets
+
+            ds_map = {
+                n: ds_type for n, (_, _, ds_type, _) in _load_all_datasets().items()
+            }
+            cp["family"] = cp["test_dataset"].map(ds_map)
+            cp_all = cp[cp["feature_group"] == "ALL"]
+            for fam in pivot.index:
+                in_fam = cp_all[cp_all["family"] == fam]["auc_pr"].median()
+                if pd.notna(in_fam) and fam in pivot.columns:
+                    pivot.loc[fam, fam] = in_fam
+
+    fig, ax = plt.subplots(figsize=(8, 6))
+    sns.heatmap(
+        pivot,
+        annot=True,
+        fmt=".3f",
+        cmap="YlOrRd_r",
+        ax=ax,
+        cbar_kws={"label": "Median AUC-PR (ALL feature group)"},
+    )
+    ax.set_title("Cross-Family Cross-Project Transfer\n(diagonal = in-family LOPO)")
+    ax.set_xlabel("Test family")
+    ax.set_ylabel("Train family")
+    plt.tight_layout()
+    plt.savefig(out_path, dpi=200, bbox_inches="tight")
+    plt.close()
+    logger.info("Saved %s", out_path)
+
+
+def plot_tabpfn_vs_gbt_scatter(
+    wp_summary_csv: Optional[Path] = None,
+    out_path: Optional[Path] = None,
+) -> None:
+    """
+    Per-project scatter: TabPFN AUC-PR vs GBT AUC-PR (ALL feature group).
+    Also writes tabpfn_vs_gbt_summary.csv for error analysis.
+    """
+    if wp_summary_csv is None:
+        wp_summary_csv = RESULTS_DIR / "wp_results_summary.csv"
+    if out_path is None:
+        out_path = FIGURES_DIR / "tabpfn_vs_gbt_scatter.png"
+
+    if not wp_summary_csv.exists():
+        logger.warning("WP summary not found — skipping TabPFN scatter.")
+        return
+
+    wp = pd.read_csv(wp_summary_csv)
+    if "model" not in wp.columns:
+        logger.warning("WP summary missing model column — skipping TabPFN scatter.")
+        return
+    if "TabPFN" not in wp["model"].values:
+        logger.warning("TabPFN not in WP results — run `make gpu-tabpfn` first.")
+        return
+
+    all_grp = wp[wp["feature_group"] == "ALL"]
+    pivot = all_grp.pivot_table(
+        index="dataset", columns="model", values="auc_pr_mean", aggfunc="mean"
+    )
+    if "GBT" not in pivot.columns or "TabPFN" not in pivot.columns:
+        logger.warning("Missing GBT or TabPFN columns — skipping TabPFN scatter.")
+        return
+
+    cmp = pivot[["GBT", "TabPFN"]].dropna()
+    if cmp.empty:
+        logger.warning("No overlapping GBT/TabPFN datasets — skipping scatter.")
+        return
+
+    from src.experiments_wp import _load_all_datasets
+
+    ds_map = {n: ds_type for n, (_, _, ds_type, _) in _load_all_datasets().items()}
+    cmp["family"] = cmp.index.map(ds_map)
+
+    fig, ax = plt.subplots(figsize=(7, 7))
+    sns.scatterplot(
+        data=cmp.reset_index(),
+        x="GBT",
+        y="TabPFN",
+        hue="family",
+        s=80,
+        ax=ax,
+        alpha=0.8,
+    )
+    lo, hi = 0, 1
+    ax.plot([lo, hi], [lo, hi], "k--", alpha=0.4, lw=1)
+    ax.set_xlim(lo, hi)
+    ax.set_ylim(lo, hi)
+    ax.set_xlabel("GBT AUC-PR (10-fold CV mean)")
+    ax.set_ylabel("TabPFN AUC-PR (10-fold CV mean)")
+    ax.set_title(
+        "TabPFN (zero-shot) vs GBT (tuned + SMOTE)\n"
+        "ALL feature group, per-project"
+    )
+    ax.legend(loc="lower right", fontsize=8)
+    plt.tight_layout()
+    plt.savefig(out_path, dpi=200, bbox_inches="tight")
+    plt.close()
+    logger.info("Saved %s", out_path)
+
+    cmp_summary = cmp.copy()
+    cmp_summary["tabpfn_minus_gbt"] = cmp_summary["TabPFN"] - cmp_summary["GBT"]
+
+    from src.preprocess import DatasetLoader
+
+    loader = DatasetLoader()
+    raw_root = PROJECT_ROOT / "data" / "raw"
+    extra = {"n_samples": [], "defect_rate": [], "n_features": []}
+    for ds_name in cmp_summary.index:
+        found = False
+        for ds_dir in ["jureczko", "aeeem", "nasa", "jit", "bughunter", "mj12a"]:
+            csv_path = raw_root / ds_dir / f"{ds_name}.csv"
+            if csv_path.exists():
+                found = True
+                try:
+                    df = pd.read_csv(csv_path)
+                    tgt = loader.detect_target_column(df)
+                    if tgt:
+                        col = df[tgt]
+                        if col.dtype == object or col.dtype.name == "category":
+                            binary = (
+                                col.astype(str)
+                                .str.strip()
+                                .str.lower()
+                                .map({
+                                    "true": 1,
+                                    "false": 0,
+                                    "yes": 1,
+                                    "no": 0,
+                                    "1": 1,
+                                    "0": 0,
+                                })
+                                .fillna(0)
+                            )
+                        else:
+                            binary = (col.fillna(0).astype(float) > 0).astype(int)
+                        extra["n_samples"].append(len(df))
+                        extra["defect_rate"].append(round(float(binary.mean()), 4))
+                        extra["n_features"].append(df.shape[1] - 1)
+                    else:
+                        for k in extra:
+                            extra[k].append(None)
+                except Exception:
+                    for k in extra:
+                        extra[k].append(None)
+                break
+        if not found:
+            for k in extra:
+                extra[k].append(None)
+
+    for k, v in extra.items():
+        cmp_summary[k] = v
+
+    out_csv = RESULTS_DIR / "tabpfn_vs_gbt_summary.csv"
+    cmp_summary.to_csv(out_csv)
+    logger.info("Saved %s", out_csv)
+
+
+def plot_feature_group_anchor_comparison(
+    friedman_csv: Optional[Path] = None,
+    out_path: Optional[Path] = None,
+) -> None:
+    """
+    Bar chart of feature-group avg ranks under each anchor model.
+    """
+    if friedman_csv is None:
+        friedman_csv = RESULTS_DIR / "friedman_feature_ranks.csv"
+    if out_path is None:
+        out_path = FIGURES_DIR / "feature_group_anchor_comparison.png"
+
+    if not friedman_csv.exists():
+        logger.warning("friedman_feature_ranks.csv not found — skipping plot.")
+        return
+
+    df = pd.read_csv(friedman_csv)
+    if "anchor_model" not in df.columns:
+        logger.warning("anchor_model column missing — skipping plot.")
+        return
+    if df.empty:
+        logger.warning("friedman_feature_ranks.csv is empty — skipping plot.")
+        return
+
+    n_anchors = df["anchor_model"].nunique()
+    fig, axes = plt.subplots(1, n_anchors, figsize=(max(6, 4 * n_anchors), 4), sharey=True)
+    if n_anchors == 1:
+        axes = [axes]
+
+    for ax, (anchor, sub) in zip(axes, df.groupby("anchor_model")):
+        sub_sorted = sub.sort_values("avg_rank")
+        sns.barplot(
+            data=sub_sorted,
+            x="feature_group",
+            y="avg_rank",
+            ax=ax,
+            color="steelblue",
+        )
+        if "friedman_p" in sub.columns:
+            p_value = sub["friedman_p"].iloc[0]
+            title = f"Anchor = {anchor}\nFriedman p = {p_value:.4f}"
+        else:
+            title = f"Anchor = {anchor}"
+        ax.set_title(title)
+        ax.set_xlabel("Feature group")
+        ax.set_ylabel("Avg rank (lower = better)")
+
+    plt.suptitle("Feature-group ranks under both anchors (Q4=C)")
+    plt.tight_layout()
+    plt.savefig(out_path, dpi=200, bbox_inches="tight")
+    plt.close()
+    logger.info("Saved %s", out_path)
+
+
+# ======================================================================
+# 10. Master generator
 # ======================================================================
 
 def generate_all_visualizations(output_dir: Optional[str] = None) -> None:
@@ -664,6 +925,14 @@ def generate_all_visualizations(output_dir: Optional[str] = None) -> None:
     if wp_summary is not None:
         logger.info("Generating ranking table …")
         generate_ranking_table(wp_summary)
+
+    # 9. X+ figures
+    logger.info("Generating CFCP heatmap …")
+    plot_cfcp_heatmap()
+    logger.info("Generating TabPFN vs GBT scatter …")
+    plot_tabpfn_vs_gbt_scatter()
+    logger.info("Generating feature-group anchor comparison …")
+    plot_feature_group_anchor_comparison()
 
     logger.info("All visualizations generated successfully!")
 
