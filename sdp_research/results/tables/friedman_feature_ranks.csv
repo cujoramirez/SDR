@@ -1,4 +1,7 @@
-feature_group,avg_rank,cd,friedman_p,best_model
-ALL,1.6111,0.7812,0.091732,RF
-STAT,2.0556,0.7812,0.091732,RF
-SIZE,2.3333,0.7812,0.091732,RF
+feature_group,avg_rank,cd,friedman_p,anchor_kind,anchor_model
+ALL,1.6132,0.4553,1.2e-05,mean,RF
+STAT,1.8774,0.4553,1.2e-05,mean,RF
+SIZE,2.5094,0.4553,1.2e-05,mean,RF
+ALL,1.7264,0.4553,0.002926,median,GBT
+STAT,1.9057,0.4553,0.002926,median,GBT
+SIZE,2.3679,0.4553,0.002926,median,GBT

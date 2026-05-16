@@ -496,10 +496,14 @@ def generate_stats_report(
     # both rows are identical; if they disagree, the paper reports both
     # p-values honestly rather than papering over a brittle choice.
     metric_col_fr = "auc_pr_mean" if "auc_pr_mean" in wp_results.columns else "auc_pr"
-    # Exclude PROC (historically only AEEEM; mj12a joins it now but the
-    # exclusion logic stays \u2014 PROC is still a different reference set
-    # across families and inflates the n_classifier count unevenly).
-    fg_df = wp_results[wp_results["feature_group"] != "PROC"]
+    # Exclude PROC and JIT for the same reason: both groups are
+    # family-specific (PROC for AEEEM/MJ12A; JIT only for the JIT
+    # family) and including them collapses the Friedman pivot under
+    # .dropna() because no single dataset spans all four columns.
+    # The omnibus test runs on SIZE/STAT/ALL \u2014 groups that the
+    # Jureczko-CK-style families (Jureczko, NASA, BugHunter, MJ12A)
+    # share.
+    fg_df = wp_results[~wp_results["feature_group"].isin(["PROC", "JIT"])]
 
     anchor_by_mean = wp_results.groupby("model")[metric_col_fr].mean().idxmax()
     anchor_by_median = wp_results.groupby("model")[metric_col_fr].median().idxmax()
