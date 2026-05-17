@@ -59,6 +59,22 @@ def test_resolver_threshold_overridable_via_env(monkeypatch):
         importlib.reload(cfg)
 
 
+def test_should_skip_model_tabpfn_above_threshold():
+    from src.config import TABPFN_LARGE_DATASET_THRESHOLD, should_skip_model
+
+    assert should_skip_model("TabPFN", TABPFN_LARGE_DATASET_THRESHOLD + 1) is True
+    assert should_skip_model("TabPFN", TABPFN_LARGE_DATASET_THRESHOLD) is False
+    assert should_skip_model("TabPFN", 1) is False
+
+
+def test_should_skip_model_other_models_never_skipped():
+    from src.config import should_skip_model
+
+    for model in ("LR", "RF", "GBT", "NB", "SVM", "MLP"):
+        assert should_skip_model(model, 1) is False
+        assert should_skip_model(model, 1_000_000) is False
+
+
 def test_light_svm_grid_is_singleton():
     """
     The light grid must collapse to a single hyperparameter point so

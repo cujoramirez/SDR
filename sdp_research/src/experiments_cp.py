@@ -38,6 +38,7 @@ from src.config import (
     LOG_FORMAT,
     LOG_DATEFMT,
     resolve_param_grid,
+    should_skip_model,
 )
 from src.features import get_feature_groups
 from src.metrics import compute_all_metrics
@@ -293,6 +294,13 @@ def run_all_cp_experiments(
                 for mdl_name, pipe_template in pipelines.items():
                     if (test_name, grp_name, mdl_name) in completed_combos:
                         continue
+                    n_train = sum(len(v[0]) for v in train_ds.values())
+                    if should_skip_model(mdl_name, n_train):
+                        logger.info(
+                            "Skipping CP: test=%s | %s | %s — size-gated (n_train=%d).",
+                            test_name, grp_name, mdl_name, n_train,
+                        )
+                        continue
                     logger.info(
                         "CP: test=%s | %s | %s", test_name, grp_name, mdl_name
                     )
@@ -305,9 +313,7 @@ def run_all_cp_experiments(
                         feature_cols=grp_cols,
                         model_name=mdl_name,
                         pipeline=deepcopy(pipe_template),
-                        param_grid=resolve_param_grid(
-                            mdl_name, sum(len(v[0]) for v in train_ds.values())
-                        ),
+                        param_grid=resolve_param_grid(mdl_name, n_train),
                         loc_col=loc_col,
                     )
                     if result:
@@ -428,6 +434,13 @@ def run_cross_family_cp(
                         key = (tr_fam, te_name, grp_name, mdl_name)
                         if key in completed:
                             continue
+                        n_train = sum(len(v[0]) for v in tr_ds.values())
+                        if should_skip_model(mdl_name, n_train):
+                            logger.info(
+                                "Skipping CFCP: %s->%s | %s | %s — size-gated (n_train=%d).",
+                                tr_fam, te_name, grp_name, mdl_name, n_train,
+                            )
+                            continue
                         logger.info(
                             "CFCP: train=%s -> test=%s | %s | %s",
                             tr_fam, te_name, grp_name, mdl_name,
@@ -441,9 +454,7 @@ def run_cross_family_cp(
                             feature_cols=grp_cols,
                             model_name=mdl_name,
                             pipeline=deepcopy(pipe_template),
-                            param_grid=resolve_param_grid(
-                                mdl_name, sum(len(v[0]) for v in tr_ds.values())
-                            ),
+                            param_grid=resolve_param_grid(mdl_name, n_train),
                             loc_col=lc,
                         )
                         if not result:

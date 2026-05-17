@@ -41,6 +41,7 @@ from src.config import (
     LOG_FORMAT,
     LOG_DATEFMT,
     resolve_param_grid,
+    should_skip_model,
 )
 from src.features import get_feature_groups
 from src.metrics import compute_all_metrics, dummy_baseline_metrics
@@ -238,6 +239,12 @@ def run_all_wp_experiments(
 
             for mdl_name, pipe_template in pipelines.items():
                 if (ds_name, grp_name, mdl_name) in completed_combos:
+                    continue
+                if should_skip_model(mdl_name, len(X)):
+                    logger.info(
+                        "Skipping %s/%s/%s — size-gated exclusion (n=%d).",
+                        ds_name, grp_name, mdl_name, len(X),
+                    )
                     continue
                 logger.info(
                     "Running WP: %s | %s | %s  (%d folds)",

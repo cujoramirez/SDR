@@ -354,6 +354,24 @@ def resolve_param_grid(model_name: str, n_train: int) -> dict:
         return SVM_PARAM_GRID_LIGHT
     return PARAM_GRIDS[model_name]
 
+
+# TabPFN's attention is O(n^2) in samples; on a 24 GB Apple Silicon
+# unified-memory machine the MPS backend OOMs on the larger
+# BugHunter/JIT/MJ12A datasets (e.g., elasticsearch 26k, hazelcast 21k,
+# qt 24k, openstack 23k). Skip TabPFN entirely above this threshold;
+# the remaining 5 baselines (LR/RF/GBT/NB/SVM) still cover those
+# datasets. Documented in the paper's threats-to-validity.
+TABPFN_LARGE_DATASET_THRESHOLD = int(
+    os.environ.get("SDP_TABPFN_LARGE_DATASET_THRESHOLD", "5000")
+)
+
+
+def should_skip_model(model_name: str, n_train: int) -> bool:
+    """True iff (model, dataset-size) is excluded for compute/memory reasons."""
+    if model_name == "TabPFN" and n_train > TABPFN_LARGE_DATASET_THRESHOLD:
+        return True
+    return False
+
 # ------------------------------------------------------------------
 # Optional GPU baselines (registered at experiment-time when the
 # respective SDP_ENABLE_* env flag is set; see models.get_all_pipelines).
