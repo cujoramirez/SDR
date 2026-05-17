@@ -62,7 +62,22 @@ def build_tabpfn_pipeline() -> Pipeline:
     """
     # Lazy import so the project boots cleanly when TabPFN is not
     # installed (the default).
+    import tabpfn as _tabpfn_mod
     from tabpfn import TabPFNClassifier
+
+    # TabPFN ≥ 3.x adds a license-acceptance gate that requires an
+    # interactive browser flow or a TABPFN_TOKEN env var. The v2 line
+    # (pinned in this module's docstring and the install instructions)
+    # ships the model weights without that gate. Fail fast if the user
+    # installed a newer major version.
+    _ver = getattr(_tabpfn_mod, "__version__", "0.0.0")
+    _major = int(_ver.split(".")[0]) if _ver.split(".")[0].isdigit() else 0
+    if _major >= 3:
+        raise RuntimeError(
+            f"tabpfn=={_ver} requires license acceptance + TABPFN_TOKEN. "
+            f"This pipeline pins tabpfn>=2.0,<3 (zero-shot, local weights, "
+            f"no auth). Run: pip install \"tabpfn>=2.0,<3\""
+        )
 
     device = _tabpfn_device()
     return Pipeline(

@@ -51,4 +51,10 @@ ipykernel>=6.29,<7
 # (`src/models_dl.py`, see README §"GPU on Apple Silicon").
 # torch>=2.4,<3              # MPS backend ships in the official wheel for arm64
 # torchvision>=0.19,<1       # Pulled in by torch on macOS arm64 — small extra
+#
+# Uncomment to enable the TabPFN v2 foundation-model baseline
+# (`src/models_tabpfn.py`, `SDP_ENABLE_TABPFN=1`).
+# IMPORTANT: pin to the v2 line — v3+ requires online license acceptance
+# (TABPFN_TOKEN); v2 ships weights locally without auth.
+# tabpfn>=2.0,<3
 # ------------------------------------------------------------------------------
