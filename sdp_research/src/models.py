@@ -24,6 +24,20 @@ from __future__ import annotations
 
 import os
 
+# macOS Apple Silicon libomp ordering: xgboost links Homebrew's libomp,
+# torch ships its own. If xgboost loads first and torch is later used
+# (TabPFN/MLP on MPS), the duplicate-libomp conflict segfaults during
+# numerical ops. Pre-importing torch when a torch-using baseline is
+# enabled forces torch's libomp into memory first.
+if (
+    os.environ.get("SDP_ENABLE_TABPFN", "0") == "1"
+    or os.environ.get("SDP_ENABLE_MLP", "0") == "1"
+):
+    try:
+        import torch  # noqa: F401 -- load torch's libomp before xgboost's
+    except ImportError:
+        pass
+
 from imblearn.over_sampling import SMOTE
 from imblearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression

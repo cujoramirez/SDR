@@ -80,6 +80,13 @@ def build_tabpfn_pipeline() -> Pipeline:
         )
 
     device = _tabpfn_device()
+    # ``ignore_pretraining_limits=True`` is required: SMOTE balances the
+    # minority class and routinely pushes the training set above TabPFN's
+    # 1000-sample pretraining limit (e.g. ant-1.7 SIZE: 579 negatives →
+    # 1158 samples post-SMOTE). Without this flag the classifier raises
+    # RuntimeError on CPU and segfaults silently on MPS — both fatal in
+    # the experiment loop. This is the documented escape hatch per
+    # tabpfn/base.py:check_cpu_warning.
     return Pipeline(
         [
             ("scaler", StandardScaler()),
@@ -89,6 +96,7 @@ def build_tabpfn_pipeline() -> Pipeline:
                 TabPFNClassifier(
                     device=device,
                     random_state=RANDOM_STATE,
+                    ignore_pretraining_limits=True,
                 ),
             ),
         ]
