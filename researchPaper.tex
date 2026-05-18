@@ -458,6 +458,35 @@ Notably, \texttt{lcom} (Lack of Cohesion) and \texttt{dit} (Depth of Inheritance
 \textbf{Finding 5:} Coupling (CBO) and complexity (RFC, WMC) are the most consistently influential features. Cohesion (LCOM) and inheritance depth (DIT) contribute minimally.
 \end{tcolorbox}
 
+\subsection{RQ6: A Zero-Shot Foundation-Model Baseline (TabPFN)}
+\label{sec:rq_tabpfn}
+
+TabPFN v2~\cite{hollmann2025tabpfn} is a transformer pretrained on millions of synthetic tabular tasks that predicts \emph{zero-shot} per fold: no per-dataset gradient training, no GridSearchCV, one inference call per outer fold. We treat it as a sixth WP baseline and compare it head-to-head with Gradient Boosted Trees (GBT), which RQ1 identified as one of the top-tier baselines.
+
+\textbf{Coverage.} TabPFN ran successfully on \textbf{12 of the 64 projects}---9 Jureczko and 3 AEEEM, all with $\leq 1{,}000$ raw rows (post-SMOTE training sets $\leq 2{,}000$). The remaining 52 projects either exceeded the 5{,}000-row size gate or, on the smaller AEEEM projects above the gate, exhausted the 24 GB unified-memory budget during the $O(n^2)$ attention pass. We treat this as a hardware finding rather than a TabPFN finding (see threats-to-validity).
+
+\textbf{Head-to-head AUC-PR.} \cref{fig:tabpfn_vs_gbt} plots per-project AUC-PR (ALL feature group) for the 12 paired projects. TabPFN wins on \textbf{8 of 12} (66.7\%), with a mean $\Delta_{\textsf{TabPFN}-\textsf{GBT}} = +0.004$ and median $+0.006$; the two distributions are statistically indistinguishable at the 12-project sample size. The advantage is uneven across families: 7/9 Jureczko (mean $+0.012$, max $+0.040$ on \texttt{velocity-1.6}) but only 1/3 AEEEM (mean $-0.021$, worst case $-0.076$ on \texttt{lucene}).
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{tabpfn_vs_gbt_scatter.pdf}
+    \caption{TabPFN vs.\ GBT AUC-PR on the 12 projects where TabPFN fits within a 24 GB unified-memory budget. Points above the diagonal favour TabPFN; the cloud sits on the diagonal, with TabPFN ahead by a mean $+0.004$.}
+    \label{fig:tabpfn_vs_gbt}
+\end{figure}
+
+\textbf{Error analysis.} We regress $\Delta$ against three per-project covariates available in \texttt{tabpfn\_vs\_gbt\_summary.csv}: training-set size, feature count, and defect rate. Sample-size correlation is $r = -0.41$ (TabPFN's edge shrinks as projects grow toward its 1{,}000-sample comfort zone), feature count is $r = +0.52$ (the 21-feature Jureczko CK schema suits TabPFN better than the 15-feature AEEEM process schema), and defect rate is $r = +0.13$ (negligible). The picture is consistent with TabPFN's pretraining distribution: small ($\leq 1{,}000$ row), feature-rich tabular tasks. On the AEEEM family, where features are fewer and process-oriented, GBT's explicit ensembling outperforms TabPFN's amortised priors.
+
+\textbf{Compute cost.} TabPFN's inference is fast on Apple Silicon MPS (median 4.2~s per fold on the 12 projects) and requires no hyperparameter tuning; GBT's median was 18.5~s per fold including GridSearchCV. Per project, TabPFN is roughly $4\times$ cheaper to evaluate where it runs at all.
+
+\textbf{Limitations.}
+(i)~Memory bound: TabPFN does not scale to the BugHunter or JIT families on a 24 GB Apple Silicon laptop; a workstation with $\geq 64$~GB unified memory or a discrete CUDA GPU is the natural follow-up.
+(ii)~Sample-size bound: even on projects that fit, anything above $\sim 1{,}500$ raw rows enters the "ignore\_pretraining\_limits" override territory, which we elected to use; results there should be read with that override in mind.
+(iii)~Class imbalance: TabPFN has no built-in re-balancing, so we kept SMOTE in the pipeline; this is non-standard for TabPFN benchmarks but matches the rest of our pipeline for an apples-to-apples comparison.
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50, boxrule=0.5pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt]
+\textbf{Finding 6:} On the 12 small projects where TabPFN fits within a 24 GB unified-memory budget, a zero-shot foundation model is \emph{competitive} with a tuned GBT (mean $\Delta = +0.004$ AUC-PR, wins 8/12). The advantage concentrates on feature-rich Jureczko CK projects and inverts on the 15-feature AEEEM process projects; the 52 larger projects remain out of reach on consumer hardware.
+\end{tcolorbox}
+
 % ============================================================================
 \section{Discussion}
 \label{sec:discussion}

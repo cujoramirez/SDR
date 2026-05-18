@@ -644,6 +644,7 @@ def plot_cfcp_heatmap(
     ax.set_ylabel("Train family")
     plt.tight_layout()
     plt.savefig(out_path, dpi=200, bbox_inches="tight")
+    plt.savefig(out_path.with_suffix(".pdf"), bbox_inches="tight")
     plt.close()
     logger.info("Saved %s", out_path)
 
@@ -714,6 +715,7 @@ def plot_tabpfn_vs_gbt_scatter(
     ax.legend(loc="lower right", fontsize=8)
     plt.tight_layout()
     plt.savefig(out_path, dpi=200, bbox_inches="tight")
+    plt.savefig(out_path.with_suffix(".pdf"), bbox_inches="tight")
     plt.close()
     logger.info("Saved %s", out_path)
 
@@ -825,6 +827,7 @@ def plot_feature_group_anchor_comparison(
     plt.suptitle("Feature-group ranks under both anchors (Q4=C)")
     plt.tight_layout()
     plt.savefig(out_path, dpi=200, bbox_inches="tight")
+    plt.savefig(out_path.with_suffix(".pdf"), bbox_inches="tight")
     plt.close()
     logger.info("Saved %s", out_path)
 
