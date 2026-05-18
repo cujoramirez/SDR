@@ -458,6 +458,34 @@ Notably, \texttt{lcom} (Lack of Cohesion) and \texttt{dit} (Depth of Inheritance
 \textbf{Finding 5:} Coupling (CBO) and complexity (RFC, WMC) are the most consistently influential features. Cohesion (LCOM) and inheritance depth (DIT) contribute minimally.
 \end{tcolorbox}
 
+\subsection{RQ5: Cross-Family Transfer (CFCP)}
+\label{sec:rq_cfcp}
+
+In-family LOPO (RQ4) holds the metric schema fixed; cross-family transfer asks the harder question whether a model trained on one schema (e.g.\ Jureczko CK) generalises to another (e.g.\ MJ12A's CK plus process). We instantiate this with the CFCP design from Section~\ref{sec:cfcp_design}: every directed pair $(A, B)$ with $A \neq B$, training pooled across all of $A$, testing on every project in $B$ after feature alignment.
+
+\textbf{Coverage is the headline.} Of the 30 directed family pairs, only \textbf{3 retain $\geq 2$ common features after alignment} and produce results: \texttt{jureczko}$\to$\texttt{mj12a}, \texttt{mj12a}$\to$\texttt{jureczko}, and \texttt{jit}$\to$\texttt{bughunter}. The other 27 pairs share fewer than two compatible columns (e.g.\ AEEEM process metrics share nothing with the CK suite; JIT commit-level features share nothing with class-level static metrics). We report this as the central CFCP finding: \emph{metric-schema overlap, not model quality, is the binding constraint on cross-family transfer}.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\columnwidth]{cfcp_heatmap.pdf}
+    \caption{Cross-family transfer matrix (median AUC-PR, ALL feature group, GBT). Diagonal cells are back-filled from in-family LOPO. Empty off-diagonal cells indicate $<2$ compatible features after alignment; only three directed pairs cleared this bar.}
+    \label{fig:cfcp}
+\end{figure}
+
+\textbf{The three pairs that do run produce a useful asymmetric story.} Median AUC-PR (ALL, GBT) is shown in \cref{fig:cfcp}:
+
+\begin{itemize}
+    \item \texttt{mj12a}$\to$\texttt{jureczko}: median AUC-PR $=$ \textbf{0.857}, which \emph{exceeds} the in-family Jureczko CP baseline (0.636) by $+0.22$ AUC-PR. Pooling 20 MJ12A projects gives a markedly richer training set than the 8-project LOPO pool, and the shared CK schema means no metric drift; an MJ12A-trained model predicts Jureczko projects better than a Jureczko-trained model does.
+    \item \texttt{jureczko}$\to$\texttt{mj12a}: median AUC-PR $=$ \textbf{0.407}, which is $+0.034$ above the in-family MJ12A baseline (0.373) but still much lower than the reverse direction. The 9-project Jureczko pool is small relative to MJ12A's class-level test sets, but the schema match keeps transfer competitive.
+    \item \texttt{jit}$\to$\texttt{bughunter}: median AUC-PR $=$ \textbf{0.411}, $-0.045$ below the in-family BugHunter baseline (0.456). The Kamei JIT features (\texttt{NS}, \texttt{NM}, \texttt{LA}, \texttt{LD}, \texttt{EXP}, $\ldots$) are repurposed at the class level via the ALL group's intersection; signal exists but is weaker than BugHunter's native multi-metric schema.
+\end{itemize}
+
+The two intra-CK transfers (\texttt{mj12a}$\leftrightarrow$\texttt{jureczko}) are also notable for their \emph{asymmetry}: the larger training pool dominates regardless of which side has more test projects. This argues against the implicit assumption that ``cross-project'' is one phenomenon---when the schemas match, training-pool size is the decisive variable.
+
+\begin{tcolorbox}[colback=gray!5, colframe=gray!50, boxrule=0.5pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt]
+\textbf{Finding 6:} Cross-family transfer is governed by \emph{metric-schema overlap}: only 3 of 30 directed family pairs share enough columns for a CFCP fit. Among those, transfer is competitive with or better than the in-family CP baseline; the \texttt{mj12a}$\to$\texttt{jureczko} direction (median AUC-PR $0.857$) beats Jureczko's in-family CP (0.636) by leveraging a $\sim 2.5\times$ larger training pool over a shared CK schema.
+\end{tcolorbox}
+
 \subsection{RQ6: A Zero-Shot Foundation-Model Baseline (TabPFN)}
 \label{sec:rq_tabpfn}
 
