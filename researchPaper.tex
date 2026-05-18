@@ -189,46 +189,49 @@ JIT (GHPR) & 6 & 94{,}918 & 30.2\% & commit / Kamei JIT \\
 \subsection{Metric Groups}
 \label{sec:metric_groups}
 
-Features are organized into four groups to enable systematic comparison:
+Features are organised into five groups to enable systematic comparison:
 
 \begin{itemize}
-    \item \textbf{SIZE}: Line-count and granularity metrics (LOC, SLOC, number of methods/attributes, LOC variants for NASA).
-    \item \textbf{STAT}: Static complexity metrics (CK suite for Jureczko; McCabe and Halstead metrics for NASA). Available for Jureczko and NASA families.
-    \item \textbf{PROC}: Process metrics from version history (churn, revisions, authors). Available for AEEEM family only.
+    \item \textbf{SIZE}: Line-count and granularity metrics (LOC, SLOC, number of methods/attributes, LOC variants for NASA). Available for Jureczko, NASA, BugHunter, and MJ12A.
+    \item \textbf{STAT}: Static complexity metrics (CK suite for Jureczko/MJ12A/BugHunter; McCabe and Halstead metrics for NASA). Available for Jureczko, NASA, BugHunter, and MJ12A.
+    \item \textbf{PROC}: Process metrics from version history (churn, revisions, authors, age-weighted change). Available for AEEEM and MJ12A.
+    \item \textbf{JIT}: Just-in-time commit-level metrics from the Kamei feature set (NS, NM, ND, LA, LD, LT, AGE, NUC, EXP, REXP, SEXP, NDEV, FIX, ENT). \emph{Orthogonal} — available for the JIT family only.
     \item \textbf{ALL}: Union of all available metric groups for each dataset.
 \end{itemize}
 
-Group membership is determined by case-insensitive column-name matching against curated candidate lists.
-A group is disabled for a given dataset if fewer than two columns match.
+Group membership is determined by case-insensitive column-name matching against curated candidate lists; a group is disabled for a given dataset if fewer than two columns match.
+
+The JIT group is treated as orthogonal because its features (commit-level churn and developer experience) and labels (commit-level bug-fix flags) are conceptually disjoint from the class- and module-level static metrics that the other four groups capture; JIT-family rows therefore do \emph{not} participate in the four-way SIZE/STAT/PROC/ALL Friedman omnibus, which runs only over the families that share a SIZE/STAT/ALL schema (Jureczko, NASA, BugHunter, MJ12A). This keeps the Friedman pivot's \texttt{dropna} step from collapsing the entire table and preserves the omnibus's interpretation as "given a CK/Halstead-style schema, does the choice of metric subset matter?".
 
 \subsection{Models and Hyperparameter Tuning}
 
-We evaluate five classifiers spanning distinct learning paradigms:
+We evaluate five lightweight baselines plus a zero-shot foundation-model baseline:
 
 \begin{enumerate}
-    \item \textbf{Logistic Regression (LR)}: Linear model with $\ell_2$ regularization; $C \in \{0.01, 0.1, 1, 10\}$.
+    \item \textbf{Logistic Regression (LR)}: Linear model with $\ell_2$ regularisation; $C \in \{0.01, 0.1, 1, 10\}$.
     \item \textbf{Random Forest (RF)}: Bagging ensemble; \texttt{n\_estimators} $\in \{100, 200\}$, \texttt{max\_depth} $\in \{5, 10, \text{None}\}$.
     \item \textbf{Gradient Boosted Trees (GBT)}: XGBoost implementation; \texttt{n\_estimators} $\in \{100, 200\}$, \texttt{max\_depth} $\in \{3, 5\}$, learning rate $\in \{0.05, 0.1\}$.
     \item \textbf{Naive Bayes (NB)}: Gaussian NB; \texttt{var\_smoothing} $\in \{10^{-9}, 10^{-8}, 10^{-7}, 10^{-6}\}$.
-    \item \textbf{Support Vector Machine (SVM)}: RBF kernel with \texttt{probability=True}; $C \in \{0.1, 1, 10\}$, $\gamma \in \{\text{scale}, \text{auto}\}$.
+    \item \textbf{Support Vector Machine (SVM)}: RBF kernel with \texttt{probability=True}; $C \in \{0.1, 1, 10\}$, $\gamma \in \{\text{scale}, \text{auto}\}$. For projects with $> 5\,000$ samples (9 of 64) we fall back to a singleton grid ($C = 1.0$, $\gamma = \text{scale}$); the full grid is intractable with RBF-SVC on these projects (180 fits per (dataset, group) tuple, each $O(n^2)$).
+    \item \textbf{TabPFN v2}~\cite{hollmann2025tabpfn}: A transformer pretrained on millions of synthetic tabular tasks that makes \emph{zero-shot} predictions per fold (no per-dataset gradient training). We use the official v2 release (\texttt{tabpfn>=2.0,<3}) with \texttt{ignore\_pretraining\_limits=True} so SMOTE-balanced training sets above 1{,}000 rows are admitted. Inference runs on Apple Silicon MPS where available, with a CPU fallback. The transformer's $O(n^2)$ attention exhausts a 24 GB unified-memory budget above $\sim 1{,}000$ raw training samples, so TabPFN is size-gated to projects with $\leq 5\,000$ raw rows; this leaves 12 of 64 projects where TabPFN actually ran (see Section~\ref{sec:rq_tabpfn}).
 \end{enumerate}
 
-All models use SMOTE~\cite{chawla2002smote} for class rebalancing applied \emph{inside} the training pipeline via \texttt{imblearn.Pipeline} to prevent information leakage.
-The SVM pipeline additionally includes a \texttt{StandardScaler} stage.
+All models use SMOTE~\cite{chawla2002smote} for class rebalancing applied \emph{inside} the training pipeline via \texttt{imblearn.Pipeline} to prevent information leakage. The SVM and TabPFN pipelines additionally include a \texttt{StandardScaler} stage.
 
 \subsection{Experimental Design}
 
 \subsubsection{Within-Project Prediction (WP)}
 We use 10-fold stratified outer cross-validation with 3-fold stratified inner cross-validation for hyperparameter tuning (nested CV).
-The inner loop maximizes average precision (AUC-PR).
+The inner loop maximises average precision (AUC-PR).
 SMOTE and all preprocessing (median imputation, log-transform of skewed features) are applied inside each fold using only training data.
-This yields 3{,}200 experimental rows (23 datasets $\times$ up to 4 feature groups $\times$ 5 models $\times$ 10 folds).
+This yields 9{,}380 experimental rows (938 \emph{(dataset, feature group, model)} tuples $\times$ 10 folds) over the 64 projects $\times$ up to 5 feature groups $\times$ 6 baselines.
 
 \subsubsection{Cross-Project Prediction (CP)}
-We employ Leave-One-Project-Out (LOPO) validation \emph{within each family}: for each test project, all remaining projects in the same family serve as training data.
-Feature alignment across projects is handled by intersecting column sets.
-Hyperparameters are tuned via 3-fold CV on the training pool.
-This yields 320 CP experimental rows.
+We employ Leave-One-Project-Out (LOPO) validation \emph{within each family}: for each test project, all remaining projects in the same family serve as training data. Feature alignment across projects is handled by intersecting column sets; hyperparameters are tuned via 3-fold CV on the training pool. This yields 905 in-family CP rows.
+
+\subsubsection{Cross-Family CP (CFCP)}
+\label{sec:cfcp_design}
+For every directed pair of families $(A, B)$ with $A \neq B$, we train on the union of all projects in $A$ and test on every project in $B$. CFCP probes whether a model trained on one metric schema (e.g.\ Jureczko CK) transfers to a different schema (e.g.\ MJ12A class-level CK plus process). After cross-family feature alignment, only 3 of the 30 directed pairs retain $\geq 2$ common features and produce results (\texttt{jureczko}$\to$\texttt{mj12a}, \texttt{mj12a}$\to$\texttt{jureczko}, \texttt{jit}$\to$\texttt{bughunter}); the remaining 27 pairs are reported as schema-incompatible. This yields 585 CFCP rows.
 
 \subsection{Evaluation Metrics}
 
@@ -254,8 +257,7 @@ We apply three levels of statistical validation:
 
 \subsection{Interpretability via SHAP}
 
-To identify which metrics drive predictions, we apply TreeSHAP~\cite{lundberg2017unified} to Random Forest models trained on the STAT feature group across all Jureczko datasets.
-We generate per-dataset beeswarm plots and a cross-dataset feature importance heatmap to identify consistently influential metrics.
+To identify which metrics drive predictions, we apply TreeSHAP~\cite{lundberg2017unified} to Random Forest models trained on the STAT feature group for the CK/OO families (Jureczko, AEEEM, NASA, BugHunter, MJ12A) and on the JIT feature group for the JIT family. The two anchors produce qualitatively different SHAP rankings, supporting a contrastive interpretation in Section~\ref{sec:shap_results}: coupling/complexity dominates the static-metric families, while commit churn and developer experience dominate JIT.
 
 % ============================================================================
 \section{Results}
@@ -490,19 +492,22 @@ We confirm their conclusion that classifier choice matters less than preprocessi
 \subsection{Threats to Validity}
 
 \textbf{Internal validity.}
-Data leakage is mitigated by applying all preprocessing (SMOTE, imputation, scaling) strictly inside training folds via \texttt{imblearn.Pipeline}.
-Nested CV prevents optimistic hyperparameter tuning.
+Data leakage is mitigated by applying all preprocessing (SMOTE, imputation, scaling) strictly inside training folds via \texttt{imblearn.Pipeline}; nested CV prevents optimistic hyperparameter tuning.
+
+\textbf{Granularity heterogeneity.}
+The 64 projects span three granularities: class level (Jureczko, AEEEM, MJ12A, BugHunter — 49 projects), module level (NASA — 9 projects), and commit level (JIT — 6 projects). Aggregations and rankings that mix granularities (e.g.\ the model-level Friedman in RQ3) implicitly assume that a unit of analysis is comparable across families; we mitigate this by reporting per-family breakdowns wherever feasible and by isolating the JIT family from the SIZE/STAT/PROC/ALL feature-group omnibus (Section~\ref{sec:metric_groups}).
 
 \textbf{External validity.}
-Our 23 datasets span three families but are dominated by Java open-source projects.
-Results may not generalize to proprietary codebases or other programming languages.
+The 64 projects span six families but remain dominated by Java open-source code; results may not generalise to proprietary codebases or other programming languages. The MJ12A family overlaps with Jureczko on five project names (versioned snapshots of \texttt{ant}, \texttt{camel}, \texttt{log4j}, \texttt{lucene}, \texttt{poi}); we treat the MJ12A and Jureczko entries as distinct datasets (different feature schemas, slightly different label cuts), but the resulting non-independence is not nil.
+
+\textbf{Compute-bounded baselines.}
+Two baselines are size-gated for compute reasons rather than methodological ones: (i) SVM uses a singleton hyperparameter grid above 5{,}000 training samples (9 projects affected); (ii) TabPFN v2 is skipped above 5{,}000 raw samples (52 projects affected) because its $O(n^2)$ attention exhausts a 24 GB unified-memory budget. The remaining 12 TabPFN projects span Jureczko and AEEEM and exclude the high-signal large datasets where TabPFN's data efficiency would matter most. The TabPFN-vs-GBT comparison in Section~\ref{sec:rq_tabpfn} is best read as "competitive on small projects" rather than a general claim, and a follow-up run on a workstation with $\geq 64$~GB unified memory or a discrete CUDA GPU is the natural extension.
 
 \textbf{Construct validity.}
-AUC-PR is our primary metric, which is appropriate for imbalanced datasets~\cite{saito2015precision}.
-We supplement with AUC-ROC, F1, MCC, and Recall@20\%LOC for robustness.
+AUC-PR is our primary metric, which is appropriate for imbalanced datasets~\cite{saito2015precision}. We supplement with AUC-ROC, F1, MCC, and Recall@20\%LOC for robustness. For RQ2 (feature groups) we adopt \emph{multi-anchor reporting}: the Friedman test is run once anchored on the mean-best model (RF) and once on the median-best (GBT); we report both p-values so that a brittle anchor choice does not silently determine the conclusion.
 
 \textbf{Conclusion validity.}
-We use non-parametric statistical tests (Friedman, Wilcoxon) appropriate for non-normal distributions and report effect sizes (Cliff's $\delta$) alongside $p$-values.
+We use non-parametric statistical tests (Friedman, Wilcoxon) appropriate for non-normal distributions and report effect sizes (Cliff's $\delta$) alongside $p$-values. The CFCP analysis is constrained by metric-schema overlap and surfaces results on only 3 of 30 directed pairs; we treat this as a finding (schema overlap is the bottleneck for cross-family transfer) and report the table sparsely rather than imputing.
 
 % ============================================================================
 \section{Conclusion}
