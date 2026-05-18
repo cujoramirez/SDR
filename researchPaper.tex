@@ -20,7 +20,7 @@
     T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
 \begin{document}
 
-\title{How Far Can Lightweight Models Go? A Large-Scale Empirical Study of Software Defect Prediction Across 23 Projects and Three Metric Families}
+\title{How Far Can Lightweight Models Go? An Empirical Study of Software Defect Prediction Across 64 Projects, Six Dataset Families, Cross-Family Transfer, and a Zero-Shot Foundation-Model Baseline}
 
 \author{\IEEEauthorblockN{Hazwinda Zaira}
 \IEEEauthorblockA{\textit{Computer Science Department} \\
@@ -34,12 +34,13 @@ hazwinda.zaira@binus.ac.id}
 
 \begin{abstract}
 Contemporary software defect prediction research increasingly adopts deep learning and graph-based architectures, yet practical deployment in resource-constrained teams remains dominated by classical machine learning.
-This paper presents a large-scale empirical study evaluating five lightweight classifiers---Logistic Regression (LR), Random Forest (RF), Gradient Boosted Trees (GBT), Naive Bayes (NB), and Support Vector Machines (SVM)---across \textbf{23 projects} drawn from three widely used benchmark families: Jureczko (9 projects, CK metrics), AEEEM (5 projects, process metrics), and NASA PROMISE (9 projects, McCabe/Halstead metrics).
-We conduct 3{,}200 within-project (WP) and 320 cross-project (CP) experiments using a rigorous nested cross-validation design with SMOTE class balancing applied exclusively inside training folds.
-Our results show that GBT achieves the highest mean AUC-PR of 0.610 in WP settings, significantly outperforming NB and SVM (Friedman $\chi^2 = 17.76$, $p = 0.001$), while the performance gap between GBT, LR, and RF is not statistically significant.
-The combined feature set (ALL) significantly outperforms isolated SIZE and STAT subsets (Friedman $\chi^2 = 8.82$, $p = 0.012$), yet SIZE and STAT alone achieve comparable performance.
-Cross-project prediction incurs a median 21.7\% AUC-PR degradation relative to within-project settings (Wilcoxon $p < 0.001$, Cliff's $\delta = 0.40$).
-SHAP analysis reveals that coupling (CBO) and complexity (RFC, WMC) metrics are the most consistently influential predictors across projects.
+This paper presents an empirical study evaluating five lightweight classifiers---Logistic Regression (LR), Random Forest (RF), Gradient Boosted Trees (GBT), Naive Bayes (NB), and Support Vector Machines (SVM)---plus a zero-shot foundation-model baseline (TabPFN v2), across \textbf{64 projects} drawn from six benchmark families: Jureczko CK (9 projects), AEEEM process metrics (5), NASA PROMISE McCabe/Halstead (9), Madeyski--Jureczko MJ12A class-level with process metrics (20), BugHunter class-level (15), and the Liu GHPR just-in-time commit-level dataset (6).
+We run 9{,}380 within-project (WP), 905 in-family cross-project (CP), and 585 cross-\emph{family} CP (CFCP) experimental rows under a unified nested cross-validation design with SMOTE class balancing applied exclusively inside training folds.
+Random Forest achieves the highest mean AUC-PR of 0.583 (median 0.542), with RF, GBT, and LR statistically tied within the Nemenyi critical difference (Friedman $\chi^2 = 61.98$, $p < 10^{-6}$); NB and SVM are significantly worse.
+The combined feature set (ALL) significantly outperforms STAT and SIZE under both the mean-best (RF) and median-best (GBT) anchors (RF anchor: $\chi^2 = 21.20$, $p = 1.2 \times 10^{-5}$; GBT anchor: $\chi^2 = 11.66$, $p = 0.003$); the rank order ALL $>$ STAT $>$ SIZE is robust to the anchor choice.
+Cross-project prediction incurs a median 21.7\% AUC-PR degradation relative to within-project settings, and cross-\emph{family} transfer is meaningful only between families that share a metric schema (Jureczko$\leftrightarrow$MJ12A; JIT$\to$BugHunter on the ALL group).
+TabPFN matches GBT on the 12 small projects where it fits within a 24 GB unified-memory budget (mean $\Delta = +0.004$ AUC-PR, wins 8/12); the remaining 52 projects are out of reach for TabPFN on consumer hardware, and we treat this as a finding rather than a defect.
+SHAP analysis confirms that coupling (CBO) and complexity (RFC, WMC) dominate the CK-style families, while JIT-family models depend most on commit churn (LA, LD) and developer experience (EXP, REXP).
 We release a fully reproducible pipeline encompassing data acquisition, preprocessing, experimentation, statistical testing, and visualization as an open-source artifact.
 \end{abstract}
 
@@ -60,16 +61,18 @@ While these advanced architectures push state-of-the-art numbers on individual b
 Several studies have questioned whether sophisticated models are truly necessary.
 Fu and Menzies~\cite{fu2016tuning} demonstrated that carefully tuned simple learners often match or exceed complex models.
 Ghotra et al.~\cite{ghotra2015revisiting} showed that the choice of classification technique matters less than data preprocessing and feature selection.
-Despite these findings, the community lacks a \emph{comprehensive, reproducible} comparison of lightweight classifiers across the three most widely used benchmark families---Jureczko, AEEEM, and NASA PROMISE---using a unified experimental design.
+Despite these findings, the community lacks a \emph{reproducible} comparison of lightweight classifiers across heterogeneous benchmark families and granularities (class- vs.\ commit-level) under a unified experimental design.
 
-\textbf{This paper fills that gap.} We conduct the largest lightweight defect prediction study to date: 5 classifiers $\times$ 23 datasets $\times$ up to 4 metric groups $\times$ 10 folds, yielding 3{,}200 within-project and 320 cross-project experimental rows.
+\textbf{This paper consolidates that gap.} We evaluate 5 lightweight baselines plus a zero-shot foundation-model baseline (TabPFN v2) across 6 dataset families spanning class-level CK and process metrics, McCabe/Halstead module metrics, recent large-scale Java systems (BugHunter), and commit-level just-in-time prediction (Liu GHPR). The experimental matrix yields 9{,}380 within-project, 905 in-family cross-project, and 585 cross-\emph{family} CP rows.
 Our contributions are:
 
 \begin{enumerate}
-    \item A \textbf{unified cross-family evaluation} spanning 23 projects from Jureczko (CK metrics), AEEEM (process metrics), and NASA PROMISE (McCabe/Halstead metrics), providing the first direct performance comparison across all three families under identical experimental conditions.
-    \item A \textbf{rigorous statistical analysis} using Friedman tests with Nemenyi post-hoc comparisons and Wilcoxon signed-rank tests with Cliff's delta effect sizes, moving beyond mean-comparison reporting.
-    \item An \textbf{interpretability analysis} via SHAP that identifies which metric types drive predictions across heterogeneous project families.
-    \item A \textbf{fully reproducible open-source pipeline} from data download through statistical analysis and visualization, enabling exact replication and extension.
+    \item A \textbf{six-family evaluation} spanning 64 projects under identical preprocessing, model, and statistical-testing pipelines, including class-level (Jureczko/AEEEM/MJ12A/BugHunter), module-level (NASA), and commit-level (JIT) granularities.
+    \item A \textbf{rigorous statistical analysis} using Friedman tests with Nemenyi post-hoc comparisons under \emph{dual anchors} (the model with the best mean AUC-PR and the model with the best median AUC-PR), explicitly reporting both p-values so the conclusion is auditable when the choice is brittle.
+    \item A \textbf{cross-family transfer (CFCP) analysis} that quantifies what works and what does not when training on one metric family and testing on another, and identifies the metric-schema overlap as the practical bottleneck.
+    \item A \textbf{zero-shot foundation-model baseline (TabPFN v2)} compared head-to-head with GBT on the 12 projects where TabPFN fits within a 24 GB unified-memory budget, plus an honest discussion of the hardware reasons the comparison does not extend to all 64 projects.
+    \item A \textbf{SHAP interpretability analysis} that contrasts CK/OO-style projects (coupling and complexity dominate) with JIT commit-level projects (churn and developer experience dominate).
+    \item A \textbf{fully reproducible open-source pipeline} from data download through statistical analysis and visualisation, with deterministic seeds, family-prefixed dataset naming to avoid silent overwrites between families that share project names, and size-gated SVM/TabPFN fall-backs for the large BugHunter/JIT projects.
 \end{enumerate}
 
 The rest of this paper is organized as follows.
@@ -149,46 +152,24 @@ Hosseini~\cite{hosseini2017benchmark} & -- & Meta & -- & CP & Yes \\
 
 \subsection{Datasets}
 
-We use 23 datasets from three benchmark families, summarized in~\cref{tab:datasets}.
+We use \textbf{64 projects across six benchmark families}, summarised in~\cref{tab:datasets}. Three families (Jureczko, AEEEM, NASA) anchor the study in the canonical SDP benchmarks; three new families (MJ12A, BugHunter, JIT) extend the study to class-level Jureczko-style projects with process metrics (MJ12A), recent class-level Java systems (BugHunter), and just-in-time commit-level prediction (JIT).
 
 \begin{table}[t]
 \centering
-\caption{Dataset summary. Defect rates range from 2\% (jedit-4.3) to 99\% (xalan-2.7), reflecting the diversity of real-world class distributions.}
+\caption{Dataset summary across six benchmark families (64 projects, 210{,}306 total modules). Full per-project listings (defect rate, feature count, dimensions) are available in \texttt{data/processed/data\_inventory.csv} in the artifact.}
 \label{tab:datasets}
 \footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}llrrrl@{}}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrll@{}}
 \toprule
-\textbf{Family} & \textbf{Project} & \textbf{Modules} & \textbf{Features} & \textbf{Def.\%} & \textbf{Metric Types} \\
+\textbf{Family} & \textbf{Projects} & \textbf{Total modules} & \textbf{Mean def.\%} & \textbf{Granularity / metrics} \\
 \midrule
-\multirow{9}{*}{\rotatebox{90}{Jureczko}}
-& ant-1.7       & 745  & 20 & 22.4 & CK / OO \\
-& camel-1.6     & 965  & 20 & 19.5 & CK / OO \\
-& jedit-4.3     & 492  & 20 & 2.2  & CK / OO \\
-& log4j-1.2     & 205  & 20 & 92.2 & CK / OO \\
-& lucene-2.4    & 340  & 20 & 59.7 & CK / OO \\
-& poi-3.0       & 442  & 20 & 63.6 & CK / OO \\
-& velocity-1.6  & 229  & 20 & 34.1 & CK / OO \\
-& xalan-2.7     & 909  & 20 & 98.8 & CK / OO \\
-& xerces-1.4    & 588  & 20 & 74.3 & CK / OO \\
-\midrule
-\multirow{5}{*}{\rotatebox{90}{AEEEM}}
-& Equinox  & 324  & 15 & 39.8 & Process \\
-& JDT      & 997  & 15 & 20.7 & Process \\
-& Lucene   & 691  & 15 & 9.3  & Process \\
-& Mylyn    & 1{,}862 & 15 & 13.2 & Process \\
-& PDE      & 1{,}497 & 15 & 14.0 & Process \\
-\midrule
-\multirow{9}{*}{\rotatebox{90}{NASA}}
-& CM1  & 327   & 37 & 12.8  & McCabe / Halstead \\
-& JM1  & 7{,}720 & 21 & 20.9 & McCabe / Halstead \\
-& KC1  & 1{,}162 & 21 & 25.3 & McCabe / Halstead \\
-& KC3  & 194   & 39 & 18.6  & McCabe / Halstead \\
-& MC2  & 124   & 39 & 35.5  & McCabe / Halstead \\
-& MW1  & 250   & 37 & 10.0  & McCabe / Halstead \\
-& PC1  & 679   & 37 & 8.1   & McCabe / Halstead \\
-& PC3  & 1{,}053 & 37 & 12.4 & McCabe / Halstead \\
-& PC4  & 1{,}270 & 37 & 13.9 & McCabe / Halstead \\
+Jureczko & 9 & 4{,}915 & 51.8\% & class / CK--OO \\
+AEEEM    & 5 & 5{,}371 & 19.4\% & class / process \\
+NASA PROMISE & 9 & 12{,}779 & 17.5\% & module / McCabe--Halstead \\
+MJ12A    & 20 & 23{,}251 & 25.5\% & class / CK + process \\
+BugHunter & 15 & 69{,}072 & 38.9\% & class / Ferenc 2020 multi-metric \\
+JIT (GHPR) & 6 & 94{,}918 & 30.2\% & commit / Kamei JIT \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -198,6 +179,12 @@ We use 23 datasets from three benchmark families, summarized in~\cref{tab:datase
 \textbf{AEEEM}~\cite{dambros2012evaluating}: Five Eclipse ecosystem projects with 15~process metrics including code churn, number of revisions, author count, and age-weighted change measures.
 
 \textbf{NASA PROMISE}~\cite{shepperd2013data}: Nine NASA projects from the cleaned D$''$ version with McCabe complexity metrics (cyclomatic complexity, design complexity, essential complexity), Halstead metrics (volume, effort, difficulty), and LOC variants.
+
+\textbf{MJ12A (Madeyski--Jureczko 2015)}~\cite{madeyski2015madeyski}: Twenty Java projects extending the original Jureczko CK suite with process metrics (versions/fixes/refactorings until, lines added/removed until, code churn, author count, weighted age). The family overlaps with Jureczko on five project names (\texttt{ant-1.7}, \texttt{camel-1.6}, \texttt{log4j-1.2}, \texttt{lucene-2.4}, \texttt{poi-3.0}); the loader resolves the collision by prefixing the MJ12A entries (\texttt{mj12a\_ant-1.7}, \dots). For projects with multiple versions, the latest version is retained to avoid label leakage under LOPO.
+
+\textbf{BugHunter (Ferenc 2020)}~\cite{ferenc2020bughunter}: Fifteen large Java systems labelled at the class level with the Ferenc 2020 multi-metric schema (size, complexity, coupling, and process metrics). Two systems exceed 20{,}000 classes (\texttt{elasticsearch} 26{,}207; \texttt{hazelcast} 21{,}293) and define the upper end of what our pipeline must scale to.
+
+\textbf{Liu GHPR (JIT)}~\cite{liu2021ghpr}: Six just-in-time commit-level datasets (\texttt{gerrit}, \texttt{go}, \texttt{jdt}, \texttt{openstack}, \texttt{platform}, \texttt{qt}) labelled at the commit level with the Kamei JIT feature set (NS, NM, ND, LA, LD, LT, AGE, NUC, EXP, REXP, SEXP, NDEV, FIX, ENT)~\cite{kamei2013jit}. JIT features form an \emph{orthogonal} group: only JIT-family projects expose them, and JIT projects do not contribute to the SIZE/STAT/PROC feature-group comparison, preserving the validity of the within-group Friedman test (see Section~\ref{sec:metric_groups}). One project name (\texttt{jdt}) collides with AEEEM \texttt{jdt}; the JIT entry is renamed \texttt{jit\_jdt}.
 
 \subsection{Metric Groups}
 \label{sec:metric_groups}
