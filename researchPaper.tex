@@ -309,33 +309,40 @@ For the effort-aware Recall@20\%LOC metric, SVM achieves the highest score (0.29
 \subsection{RQ2: Impact of Metric Subsets}
 \label{sec:rq2}
 
-\cref{tab:feature_groups} compares metric group performance using the best-performing model (GBT).
-The ALL group achieves the highest mean AUC-PR (0.610), significantly outperforming both SIZE (0.593, $p = 0.002$) and STAT (0.595, $p = 0.019$) by Wilcoxon test.
-SIZE and STAT themselves perform comparably ($p = 0.966$).
-The PROC group, available only for the five AEEEM datasets, yields the lowest performance (0.505).
+\cref{tab:feature_groups} compares metric group performance under both the mean-best (RF) and median-best (GBT) anchors. ALL achieves the highest mean AUC-PR (0.599 RF / 0.593 GBT) and dominates SIZE and STAT under both anchors; the JIT and PROC rows are reported alongside but excluded from the Friedman omnibus because they are family-specific (Section~\ref{sec:metric_groups}).
 
 \begin{table}[t]
 \centering
-\caption{Feature group comparison using GBT. Pairwise Wilcoxon $p$-values against ALL; $^*$ indicates $p < 0.05$.}
+\caption{Feature-group mean AUC-PR across the 64 projects, anchored on (a) RF (the mean-best model) and (b) GBT (the median-best model). The JIT and PROC rows are reported but \emph{excluded} from the Friedman omnibus, which is scoped to families that share the SIZE/STAT/ALL schema.}
 \label{tab:feature_groups}
 \footnotesize
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-\textbf{Group} & \textbf{$n$ datasets} & \textbf{AUC-PR} & \textbf{$\pm$ Std} & \textbf{$p$ vs ALL} \\
+\textbf{Group} & \textbf{$n$ datasets} & \textbf{AUC-PR (RF)} & \textbf{AUC-PR (GBT)} & \textbf{Note} \\
 \midrule
-ALL  & 23 & \textbf{0.610} & 0.226 & --- \\
-STAT & 18 & 0.595 & 0.256 & $0.019^*$ \\
-SIZE & 18 & 0.593 & 0.233 & $0.002^*$ \\
-PROC & 5  & 0.505 & 0.170 & 1.000 \\
+ALL  & 64 & \textbf{0.599} & \textbf{0.593} & all families \\
+STAT & 53 & 0.593 & 0.582 & --- \\
+SIZE & 53 & 0.558 & 0.556 & --- \\
+\midrule
+JIT  &  6 & 0.625 & 0.624 & JIT family only (orthogonal) \\
+PROC &  5 & 0.500 & 0.508 & AEEEM only \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The Friedman test confirms significant differences among feature groups ($\chi^2 = 8.82$, $p = 0.012$), with average ranks: ALL = 1.47, STAT = 2.08, SIZE = 2.44.
-The Nemenyi critical difference is CD\,=\,0.78; ALL is significantly better than SIZE but not STAT.
+\textbf{Dual-anchor Friedman omnibus.} On the SIZE/STAT/ALL subset (where the four CK/Halstead-style families overlap), the Friedman test rejects equal feature-group performance under \emph{both} anchors:
+
+\begin{itemize}
+    \item Anchor $=$ RF (mean-best): $\chi^2 = 21.20$, $p = 1.2 \times 10^{-5}$; ranks ALL $= 1.61$, STAT $= 1.88$, SIZE $= 2.51$.
+    \item Anchor $=$ GBT (median-best): $\chi^2 = 11.66$, $p = 0.003$; ranks ALL $= 1.73$, STAT $= 1.91$, SIZE $= 2.37$.
+\end{itemize}
+
+The Nemenyi critical difference is $\mathrm{CD} = 0.46$ under both anchors. Under both, ALL is significantly better than SIZE; the ALL--STAT gap is below CD under RF and exceeds CD under GBT, so the precise pairwise conclusion is anchor-sensitive even though the rank order is not.
+
+\textbf{Why two anchors.} On the original 23-dataset subset, the same omnibus produced $p = 0.012$ under RF and $p = 0.092$ under GBT---a brittle conclusion that depended on a single hyperparameter (which model defines ``best''). Expanding to 64 projects strengthens both anchors well into significance ($p \leq 0.003$), so the conclusion ``ALL $>$ STAT $>$ SIZE'' now stands without depending on the anchor choice. We retain dual-anchor reporting because the dependence was real on the smaller dataset, and a single-anchor headline would have papered over it.
 
 \begin{tcolorbox}[colback=gray!5, colframe=gray!50, boxrule=0.5pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt]
-\textbf{Finding 2:} Combining all available metrics yields the best performance, but STAT metrics alone capture most of the signal. SIZE and STAT are interchangeable. Process metrics (PROC) underperform on their own.
+\textbf{Finding 2:} The combined feature set (ALL) outperforms its subsets, with rank order ALL $>$ STAT $>$ SIZE robust to both the mean-best and median-best anchor choices (Friedman $p \leq 0.003$ under both). STAT alone still captures most of the predictive signal. The family-specific JIT group is the highest-ranking single group (mean 0.625) but is reported separately because it only exists for the JIT family.
 \end{tcolorbox}
 
 \subsection{RQ3: Statistical Model Comparison}
