@@ -1,0 +1,11 @@
+model_a,model_b,spearman_mean,spearman_std,top3_jaccard,top_a,top_b
+LR,RF,0.343,0.201,0.2,"npm,cbm,ce","cbo,rfc,ce"
+LR,GBT,0.364,0.168,0.5,"npm,cbm,ce","npm,cbo,ce"
+LR,NB,0.372,0.209,1.0,"npm,cbm,ce","cbm,npm,ce"
+LR,SVM,0.546,0.212,0.2,"npm,cbm,ce","cbo,ce,lcom"
+RF,GBT,0.749,0.121,0.5,"cbo,rfc,ce","npm,cbo,ce"
+RF,NB,0.477,0.158,0.2,"cbo,rfc,ce","cbm,npm,ce"
+RF,SVM,0.552,0.227,0.5,"cbo,rfc,ce","cbo,ce,lcom"
+GBT,NB,0.157,0.168,0.5,"npm,cbo,ce","cbm,npm,ce"
+GBT,SVM,0.466,0.188,0.5,"npm,cbo,ce","cbo,ce,lcom"
+NB,SVM,0.387,0.326,0.2,"cbm,npm,ce","cbo,ce,lcom"
