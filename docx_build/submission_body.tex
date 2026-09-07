@@ -1,0 +1,346 @@
+\documentclass[10pt,conference,a4paper]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\graphicspath{{sdp_research/results/figures/}}
+\title{Schema Overlap Governs Cross-Family Transfer in Software Defect Prediction: A Six-Family Empirical Study Across 64 Projects}
+\author{Anonymous Author(s) \\ Affiliation withheld for double-blind review}
+\begin{document}
+\maketitle
+
+
+\textbf{Abstract---}Cross-project defect prediction has a large literature, yet almost every evaluation stays inside a single benchmark family that shares one metric schema, so no prior study measures whether a model trained on Chidamber--Kemerer class-level metrics transfers to a family built on Kamei just-in-time commit metrics. We close that gap with a cross-family transfer analysis inside a study of five lightweight classifiers and a zero-shot foundation model (TabPFN v2) across 64 projects from six families, yielding 9380 within-project, 905 cross-project, and 585 cross-family configurations under unified nested cross-validation. Metric-schema overlap, rather than model architecture, empirically constrains cross-family transfer: only 3 of 30 directed family pairs share enough features to predict at all, and training-pool size strongly influences which of those succeed. Transfer from MJ12A to Jureczko reaches a median AUC-PR of 0.857 against Jureczko's own in-family baseline of 0.636, by reusing a shared CK schema with a training pool 2.5 times larger. Within projects, Random Forest ranks first, with Gradient Boosted Trees and Logistic Regression separated from it by negligible effect sizes, and the combined feature set beats every subset. A multi-model SHAP analysis shows that performance parity does not imply interpretive parity: the five classifiers agree on per-feature attributions at a mean Spearman rho of only 0.44, so the metrics a practitioner deems important shift with the model even when accuracy does not. We supply the pipeline as an anonymised replication package with deterministic seeding.
+
+
+
+\textbf{Index Terms---}software defect prediction, cross-family transfer, machine learning, cross-project prediction, empirical software engineering, metric schema, reproducibility
+
+% ============================================================================
+\section{Introduction}
+% ============================================================================
+
+Software defects drive schedule delays, budget overruns, and reliability failures~\cite{fenton2000quantitative}.
+Models that flag fault-prone modules before testing let teams target limited quality-assurance effort~\cite{zimmermann2009predicting}.
+
+The field has moved from early metric-based approaches~\cite{menzies2007data, chidamber1994metrics} through ensemble methods~\cite{lessmann2008benchmarking} to deep-learning architectures, including convolutional~\cite{li2019software}, recurrent~\cite{wang2016automatically}, and graph neural networks~\cite{zhou2019devign}.
+These architectures raise the state of the art on individual benchmarks, but they cost compute, large corpora, and the interpretability that resource-constrained teams cannot spare~\cite{fu2016tuning}.
+The complexity may be unnecessary: tuned simple learners often match complex models~\cite{fu2016tuning, fu2017easy}, and preprocessing choices outweigh classifier choice~\cite{ghotra2015revisiting}.
+
+Nearly all cross-project defect prediction (CPDP) studies evaluate within a single benchmark family sharing a homogeneous metric schema~\cite{zimmermann2009cross, hosseini2017benchmark}.
+Jureczko uses Chidamber--Kemerer (CK) object-oriented metrics~\cite{jureczko2010towards}, NASA uses McCabe and Halstead measures~\cite{shepperd2013data}, and AEEEM uses process metrics~\cite{dambros2012evaluating}.
+Zimmermann et al.~\cite{zimmermann2009cross} studied cross-project transfer within a shared schema and found only 3.4\% of predictions succeeded.
+Crucially, standard CPDP assumes identical metric sets; no prior study quantifies cross-\emph{family} transfer (CFCP) across heterogeneous schemas without metric transformations, the scenario an organisation encounters when reusing a model across codebases instrumented with disparate metric extraction toolchains.
+
+We study five lightweight classifiers and a zero-shot tabular foundation model (TabPFN v2~\cite{hollmann2025tabpfn}) across 64 projects from six families spanning class, module, and commit granularity.
+The five learners serve as CPU-trainable, auditable comparators to neural architectures, and the scale (210{,}306 modules) stress-tests whether low-cost learners hold up as data grows.
+The matrix yields 9{,}380 within-project, 905 in-family cross-project, and 585 cross-family configurations.
+We contribute a \textbf{cross-family transfer (CFCP) analysis} showing that metric-schema overlap, not model architecture, bounds cross-family prediction: only 3 of 30 directed pairs transfer, and training-pool size governs success among them. Around it we build a \textbf{six-family evaluation} of 64 projects under one preprocessing, modelling, and statistical-testing pipeline; a \textbf{dual-anchor statistical analysis} that runs Friedman--Nemenyi on both the mean-best and median-best model; a \textbf{zero-shot foundation-model baseline} pitting TabPFN v2 against Gradient Boosted Trees on the 12 projects fitting a 24\,GB budget; and a \textbf{multi-model interpretability analysis} computing SHAP for all five classifiers on a fixed representation, where models within a negligible accuracy gap still disagree on feature importance ($\rho = 0.44$).
+
+To structure our empirical inquiry, we formulate six research questions:
+\begin{itemize}
+    \item \textbf{RQ1 (Classifier Baseline):} How accurately do lightweight machine learning classifiers predict defect-prone modules across diverse benchmark families?
+    \item \textbf{RQ2 (Metric Subsets):} Which metric subsets among SIZE, STAT, PROC, and ALL yield the highest predictive power?
+    \item \textbf{RQ3 (Model Comparison):} Do tree ensembles outperform simpler linear and probabilistic classifiers by statistically and practically significant margins?
+    \item \textbf{RQ4 (Cross-Project Penalty):} How much predictive accuracy degrades when moving from within-project (WP) to in-family cross-project (CP) prediction?
+    \item \textbf{RQ5 (Cross-Family Transfer):} To what extent can defect prediction models transfer across heterogeneous benchmark families with disparate metric schemas?
+    \item \textbf{RQ6 (Foundation Model):} Can a pretrained zero-shot tabular foundation model (TabPFN v2) compete with tuned classifiers on small-to-medium software projects?
+\end{itemize}
+
+% ============================================================================
+\section{Related Work}
+
+% ============================================================================
+
+Metric-based prediction rests on Chidamber and Kemerer's CK suite~\cite{chidamber1994metrics}, McCabe's cyclomatic complexity~\cite{mccabe1976complexity}, and Halstead's software science metrics~\cite{halstead1977elements}. Menzies et al.~\cite{menzies2007data} showed Naive Bayes with log-filtered static metrics competes on NASA data, and Lessmann et al.~\cite{lessmann2008benchmarking} benchmarked 22 classifiers, placing ensembles ahead of individual learners by margins that often missed significance. Process metrics form the second strand: Nagappan and Ball~\cite{nagappan2005use} tied code churn to defect density, Hassan~\cite{hassan2009predicting} found change entropy predictive, Moser et al.~\cite{moser2008comparative} put change metrics ahead of static ones within projects, and D'Ambros et al.~\cite{dambros2012evaluating} combined both in the AEEEM benchmark.
+
+Homogeneous cross-project defect prediction (CPDP) assumes source and target projects share an identical feature space~\cite{zimmermann2009cross, hosseini2017benchmark, kamei2016studying}.
+To address feature heterogeneity, heterogeneous defect prediction (HDP) and domain adaptation methods have been proposed, such as Transfer Component Analysis (TCA/TCA+)~\cite{nam2013transfer, nam2018heterogeneous} and Canonical Correlation Analysis (CCA/CCA+)~\cite{jing2015heterogeneous}.
+These techniques map disparate metric spaces into latent shared representations.
+In contrast to algorithmic transfer mapping, our cross-family transfer (CFCP) analysis establishes the \emph{zero-transformation empirical baseline}: we quantify how much predictive signal transfers across benchmark families solely via direct schema intersection without latent projection.
+This clarifies the empirical boundary where sophisticated HDP mapping is strictly necessary.
+
+On data quality and methodology, Shepperd et al.~\cite{shepperd2013data} exposed duplicates and inconsistencies in the original NASA sets and produced the cleaned D$''$ versions. Hall et al.~\cite{hall2012systematic} showed experimental design choices often outweigh classifier choice, while Tantithamthavorn et al.~\cite{tantithamthavorn2018impact} demonstrated that automated parameter optimization is essential for reproducible defect modeling. Furthermore, Fu and Menzies~\cite{fu2017easy} demonstrated that well-tuned classical algorithms frequently match or outperform complex deep neural architectures on tabular software engineering data.
+
+% ============================================================================
+\section{Methodology}
+
+% ============================================================================
+
+\subsection{Research Questions Overview}
+
+We address the six research questions (\textbf{RQ1}--\textbf{RQ6}) defined in Section~\ref{sec:related} using unified nested cross-validation and rigorous non-parametric hypothesis testing across 64 benchmark projects.
+
+\subsection{Datasets and Provenance}
+
+We evaluate \textbf{64 projects across six benchmark families} (Table~\ref{tab:datasets}), spanning 210{,}306 total software units across four programming languages, multiple application domains, and two decades of collection (late 1990s--2020).
+
+\begin{table}[!htbp]
+
+\caption{Dataset summary across six benchmark families (64 projects, 210{,}306 total modules). Full per-project listings are available in \texttt{data/processed/data\_inventory.csv}.}
+
+
+
+\begin{tabular}{|l|r|r|r|l|l|l|l|}
+\hline
+\textbf{Family} & \textbf{Proj.} & \textbf{Mods.} & \textbf{Def.\%} & \textbf{Level} & \textbf{Metrics} & \textbf{Lang.} & \textbf{Period} \\
+\hline
+Jureczko  & 9  & 4{,}915  & 51.8\% & class  & CK--OO (21) & Java & 2000s--10 \\
+\hline
+AEEEM     & 5  & 5{,}371  & 19.4\% & class  & process (15) & Java & 2000s--10 \\
+\hline
+NASA      & 9  & 12{,}779 & 17.5\% & module & McCabe/Hal. (39) & C/C++ & 1990s--00 \\
+\hline
+MJ12A     & 20 & 23{,}251 & 25.5\% & class  & CK+process (24) & Java & 2010--15 \\
+\hline
+BugHunter & 15 & 69{,}072 & 38.9\% & class  & SourceMeter (96) & Java & 2018--20 \\
+\hline
+JIT       & 6  & 94{,}918 & 30.2\% & commit & Kamei JIT (14) & Multi & 2010s--20 \\
+\hline
+\end{tabular}
+\end{table}
+
+\textbf{Jureczko}~\cite{jureczko2010towards} comprises 9 open-source Java projects from TeraPROMISE with Chidamber--Kemerer static OO metrics. \textbf{AEEEM}~\cite{dambros2012evaluating} provides 5 Java systems instrumented with fine-grained version control churn metrics. \textbf{NASA}~\cite{shepperd2013data} consists of 9 function/module-level C/C++ embedded systems from NASA MDP, where we use Shepperd et al.'s cleaned $D''$ distributions to prevent duplicate-sample distortion. \textbf{MJ12A}~\cite{madeyski2015madeyski} extends CK metrics with process attributes across 20 Java projects; 5 project names overlap with Jureczko (\texttt{ant}, \texttt{camel}, \texttt{log4j}, \texttt{lucene}, \texttt{poi}) but represent distinct release extractions with process metrics, disambiguated in our pipeline by the \texttt{mj12a\_} prefix. \textbf{BugHunter}~\cite{ferenc2020bughunter} adds 15 large modern Java systems (Elasticsearch, Neo4j, Netty) with 96 SourceMeter metrics. \textbf{JIT (Liu GHPR)}~\cite{liu2021ghpr} contributes 6 multi-language GitHub pull request repositories (Java, Go, C++, Python) evaluated at commit granularity under Kamei's 14 change metrics~\cite{kamei2013jit}.
+
+\subsection{Metric Groups}
+
+
+We organise features into five groups: \textbf{SIZE} (line counts, attributes, NASA LOC variants); \textbf{STAT} (CK complexity for Jureczko, MJ12A, BugHunter; McCabe/Halstead for NASA); \textbf{PROC} (churn, entropy, author history for AEEEM, MJ12A); \textbf{JIT} (Kamei commit features for the JIT family); and \textbf{ALL} (the union of available groups per dataset).
+Group membership is assigned via curated schema matching. JIT features are orthogonal commit-level attributes and are analyzed independently.
+
+\subsection{Models and Tabular Foundation Baseline}
+
+We evaluate five lightweight supervised classifiers alongside a state-of-the-art tabular foundation model.
+These models represent auditable, CPU-trainable learners that operate directly on tabular feature vectors, avoiding the prohibitive pretraining costs and uninterpretable embeddings of AST- or token-level deep neural networks~\cite{li2019software, zhou2019devign, fu2016tuning, fu2017easy}.
+Crucially, legacy defect benchmarks (such as NASA $D''$ and TeraPROMISE) distribute pre-extracted numerical metric vectors rather than full source code corpora, making tabular models the standard empirical medium.
+
+\textbf{Logistic Regression (LR)} uses $\ell_2$ regularisation with $C \in \{0.01, 0.1, 1, 10\}$. \textbf{Random Forest (RF)} sweeps \texttt{n\_estimators} $\in \{100, 200\}$ and \texttt{max\_depth} $\in \{5, 10, \text{None}\}$. \textbf{Gradient Boosted Trees (GBT)} use XGBoost with \texttt{n\_estimators} $\in \{100, 200\}$, \texttt{max\_depth} $\in \{3, 5\}$, and learning rate $\in \{0.05, 0.1\}$. \textbf{Naive Bayes (NB)} is Gaussian with \texttt{var\_smoothing} $\in \{10^{-9}, \ldots, 10^{-6}\}$. \textbf{SVM} uses an RBF kernel with $C \in \{0.1, 1, 10\}$ and $\gamma \in \{\text{scale}, \text{auto}\}$, falling back to a singleton grid above 5{,}000 samples. \textbf{TabPFN v2}~\cite{hollmann2025tabpfn} is a zero-shot transformer foundation model pretrained on synthetic tabular tasks; due to quadratic attention memory ($O(n^2)$), it is evaluated on the 12 projects with $\leq 5{,}000$ rows (Section~\ref{sec:rq_tabpfn}).
+
+We apply SMOTE~\cite{chawla2002smote} for class rebalancing inside \texttt{imblearn.Pipeline} to prevent information leakage, coupled with \texttt{StandardScaler} for SVM and TabPFN.
+
+\subsection{Experimental Design and Transfer Taxonomy}
+
+We define four distinct transfer settings:
+\begin{enumerate}
+    \item \textbf{Within-Project (WP):} 10-fold stratified outer CV with 3-fold inner CV for hyperparameter tuning (nested CV), maximising AUC-PR in the inner loop (9{,}380 runs across 64 projects).
+    \item \textbf{Cross-Project In-Family (CP):} Leave-One-Project-Out (LOPO) within each family: training on $N-1$ projects and testing on the remaining project under a shared metric schema (905 runs).
+    \item \textbf{Cross-Family (CFCP):} Cross-schema transfer: for every directed pair of families $(A, B)$ with $A \neq B$, training on all projects in $A$ and testing on all projects in $B$ via column intersection (585 runs).
+    \item \textbf{Cross-Granularity:} Transfer between class-level and commit-level units (analyzed in Section~\ref{sec:rq_cfcp}).
+\end{enumerate}
+
+\subsection{Evaluation Metrics}
+
+We adopt \textbf{AUC-PR} as our primary performance metric, as precision-recall curves remain unskewed by true negatives under heavy class imbalance~\cite{saito2015precision}. We report \textbf{AUC-ROC}, threshold-dependent metrics (\textbf{F1}, \textbf{MCC}, \textbf{Balanced Accuracy}), and the effort-aware \textbf{Recall@20\%LOC}~\cite{kamei2016studying}.
+
+\subsection{Statistical Testing}
+
+
+We apply non-parametric validation: the \textbf{Friedman test} to establish omnibus significance across classifiers, followed by the \textbf{Nemenyi post-hoc} test at $\alpha = 0.05$~\cite{demsar2006statistical}; \textbf{Kendall's $W$} to measure ranking concordance across datasets; the \textbf{Wilcoxon signed-rank test} for pairwise comparisons; and \textbf{Cliff's delta} ($\delta$) for effect size ($|\delta| < 0.147$ negligible, $< 0.33$ small, $< 0.474$ medium, $\geq 0.474$ large).
+
+\subsection{Interpretability Across Models}
+
+
+To assess interpretive agreement, we fix the feature matrix via \texttt{StandardScaler} across all Jureczko projects under the STAT group and fit matched explainers: LinearSHAP for LR, TreeSHAP~\cite{lundberg2017unified} for RF and GBT, and model-agnostic KernelSHAP for NB and SVM ($K=15$ k-means summary background, $N=150$ explained test instances, `nsamples=100`, fixed seed 42). Models are compared via Spearman rank correlation ($\rho$) of normalized mean$|\text{SHAP}|$ vectors and top-3 feature overlap.
+
+% ============================================================================
+\section{Results}
+
+% ============================================================================
+
+\subsection{RQ1: Effectiveness of Lightweight Classifiers}
+
+Table~\ref{tab:wp_results} presents the within-project performance of all five classifiers on the ALL feature group, averaged across the 64 projects with 95\% confidence intervals.
+Every classifier clears the stratified dummy baseline (AUC-PR = 0.314, AUC-ROC = 0.497) by a wide margin.
+
+\begin{table}[!htbp]
+
+\caption{Within-project performance (ALL features, mean $\pm$ std [95\% CI] across 64 projects). Best values in \textbf{bold}.}
+
+
+
+\begin{tabular}{|l|c|c|c|c|c|}
+\hline
+\textbf{Metric} & \textbf{LR} & \textbf{RF} & \textbf{GBT} & \textbf{NB} & \textbf{SVM} \\
+\hline
+AUC-ROC & 0.749 [0.717, 0.780] & \textbf{0.775} [0.743, 0.807] & 0.765 [0.732, 0.797] & 0.719 [0.692, 0.746] & 0.760 [0.736, 0.784] \\
+\hline
+AUC-PR & 0.564 [0.512, 0.616] & \textbf{0.599} [0.549, 0.649] & 0.593 [0.543, 0.644] & 0.536 [0.483, 0.589] & 0.570 [0.518, 0.621] \\
+\hline
+F1 & 0.512 [0.463, 0.561] & 0.535 [0.485, 0.586] & \textbf{0.544} [0.495, 0.593] & 0.487 [0.437, 0.537] & 0.523 [0.472, 0.573] \\
+\hline
+MCC & 0.301 [0.254, 0.348] & \textbf{0.346} [0.293, 0.399] & 0.337 [0.285, 0.389] & 0.267 [0.222, 0.312] & 0.321 [0.270, 0.371] \\
+\hline
+Bal. Acc. & 0.687 [0.661, 0.713] & 0.684 [0.657, 0.710] & 0.679 [0.653, 0.704] & 0.664 [0.640, 0.689] & \textbf{0.688} [0.661, 0.715] \\
+\hline
+R@20\%LOC & 0.152 [0.120, 0.184] & 0.234 [0.197, 0.271] & 0.229 [0.192, 0.266] & 0.132 [0.101, 0.163] & \textbf{0.265} [0.225, 0.305] \\
+\hline
+\end{tabular}
+\end{table}
+
+Random Forest attains the highest AUC-PR (0.599), AUC-ROC (0.775), and MCC (0.346), with GBT close behind (0.593 AUC-PR) and ahead on F1 (0.544); LR follows at 0.564 AUC-PR. NB trails the field, while SVM leads the effort-aware Recall@20\%LOC (0.265) and balanced accuracy (0.688). The three leaders sit within 0.035 AUC-PR of each other.
+Aggregated by family, Jureczko yields the highest AUC-PR (0.767, RF), followed by MJ12A (0.638, RF). The top classifier varies by family, yet the inter-model spread stays narrow throughout.
+
+\subsection{RQ2: Impact of Metric Subsets}
+
+
+Table~\ref{tab:feature_groups} compares metric group performance under both the mean-best (RF) and median-best (GBT) anchors. ALL achieves the highest mean AUC-PR (0.599 RF / 0.593 GBT) and dominates SIZE and STAT under both anchors; JIT and PROC rows are reported alongside but excluded from the Friedman omnibus because they are family-specific (Section~\ref{sec:metric_groups}).
+
+\begin{table}[!htbp]
+
+\caption{Feature-group mean AUC-PR across the 64 projects, mean AUC-PR under the RF (mean-best) and GBT (median-best) anchors. JIT and PROC rows are reported but \emph{excluded} from the Friedman omnibus.}
+
+
+
+\begin{tabular}{|l|c|c|c|l|}
+\hline
+\textbf{Group} & \textbf{$n$} & \textbf{RF} & \textbf{GBT} & \textbf{Note} \\
+\hline
+ALL & 64 & \textbf{0.599} & \textbf{0.593} & all families \\
+\hline
+STAT & 53 & 0.593 & 0.582 & --- \\
+\hline
+SIZE & 53 & 0.558 & 0.556 & --- \\
+\hline
+JIT & 6 & 0.625 & 0.624 & JIT only \\
+\hline
+PROC & 5 & 0.500 & 0.508 & AEEEM only \\
+\hline
+\end{tabular}
+\end{table}
+
+We execute the Friedman omnibus test on SIZE/STAT/ALL across the 53 projects sharing them.
+For the RF anchor, the Friedman test is statistically significant ($\chi^2 = 22.59, p = 1.24 \times 10^{-5}$, Kendall's $W = 0.213$), ranking $\text{ALL} (1.61) > \text{STAT} (1.88) > \text{SIZE} (2.51)$.
+For the GBT anchor, the test is likewise significant ($\chi^2 = 11.67, p = 0.0029$, Kendall's $W = 0.110$), with identical rank order $\text{ALL} (1.73) > \text{STAT} (1.91) > \text{SIZE} (2.37)$.
+Post-hoc Nemenyi testing ($\mathrm{CD} = 0.46$) confirms $\text{ALL} > \text{SIZE}$ at $\alpha = 0.05$; while the ALL--STAT difference is marginal, ALL yields the most consistent performance.
+
+\subsection{RQ3: Statistical Model Comparison}
+
+Fig.~\ref{fig:cd_models} shows the critical difference diagram from the Friedman--Nemenyi analysis across the 64 projects on the ALL feature group.
+
+\begin{figure}[!htbp]
+     \includegraphics{cd_diagram_models.png}
+    \caption{Critical difference diagram (Nemenyi, $\alpha = 0.05$). Models connected by a bold line are not significantly different. Lower rank = better.}
+    
+\end{figure}
+
+The Friedman omnibus test rejects the null hypothesis of equal performance across classifiers ($\chi^2 = 61.98, p = 1.11 \times 10^{-12}$, Kendall's $W = 0.242$), confirming significant rank concordance across the 64 projects.
+Subsequent Nemenyi post-hoc comparison ($\mathrm{CD} = 0.76$) places Random Forest first (average rank 2.23), followed closely by GBT (2.36) and LR (2.87), while SVM (3.44) and NB (4.10) trail significantly.
+Pairwise Wilcoxon signed-rank tests confirm that RF and GBT are statistically tied ($p = 0.068, \delta = -0.02$). While RF significantly outperforms LR, SVM, and NB ($p < 0.005$), effect sizes between the top three classifiers remain negligible ($|\delta| \leq 0.08$). The performance spread between tuned RF, GBT, and LR thus carries negligible practical difference.
+
+\subsection{RQ4: Within-Project vs.\ Cross-Project Prediction}
+
+Median AUC-PR (GBT, ALL) drops from 0.568 (WP) to 0.427 (CP). Wilcoxon testing confirms a significant degradation ($p < 10^{-10}$, medium effect size $\delta = 0.40$). The per-project median drop is 23.7\%; projects with extreme defect rates hold up, whereas moderate-imbalance projects lose far more (up to 86.8\% for \texttt{prop-42}).
+
+\subsection{Interpretability: Does Performance Parity Imply Interpretive Parity?}
+
+
+RQ3 demonstrates that RF, GBT, and LR achieve near-equivalent predictive performance ($|\delta| \leq 0.08$). We examine whether this accuracy parity translates to interpretive agreement by evaluating SHAP attributions across all five classifiers on the standardized Jureczko STAT matrix (Section~\ref{sec:method_interp}).
+
+They do not coincide. Averaged across the nine projects, the per-feature importance vectors of two classifiers correlate at only a mean Spearman $\rho = 0.44$ (range $0.16$ to $0.75$). Tree ensembles agree most (RF--GBT $\rho = 0.75$), whereas GBT and Naive Bayes agree least ($\rho = 0.16$).
+
+\begin{figure}[!htbp]
+     \includegraphics{shap_multimodel_heatmap.png}
+    \caption{Normalised mean$|\text{SHAP}|$ for the ten most important Jureczko STAT features (rows) under each classifier (columns). Efferent coupling \texttt{ce} stays in every model's top three, whereas \texttt{npm}, \texttt{cbm}, and \texttt{lcom} brighten only for the non-tree models. Depth of inheritance \texttt{dit} falls outside the top ten for all five and is omitted.}
+    
+\end{figure}
+
+This interpretive divergence has direct software engineering implications (Fig.~\ref{fig:shap_multi}). Tree ensembles capture non-linear structural coupling: RF prioritises \texttt{cbo}, \texttt{rfc}, and efferent coupling \texttt{ce}, while GBT prioritises \texttt{cbo} and \texttt{ce}. In contrast, linear and probabilistic models elevate scale and interface size metrics: LR and NB heavily weight public-method count \texttt{npm} and coupling-to-base \texttt{cbm}, while SVM highlights lack-of-cohesion \texttt{lcom}.
+Consequently, a quality assurance team relying on Random Forest would direct refactoring effort toward reducing class dependencies (\texttt{cbo}/\texttt{rfc}), whereas a team using Logistic Regression would target method decomposition (\texttt{npm}/\texttt{cbm}), despite identical predictive accuracy.
+
+Two structural signals remain robust across all classifiers: efferent coupling \texttt{ce} consistently ranks in the top three of all five models, whereas depth of inheritance \texttt{dit} ranks near the bottom for every model (ranks 7 to 17 of 19). Structural outward coupling reliably carries defect signal, whereas inheritance depth offers weak predictive utility.
+
+\subsection{RQ5: Cross-Family Transfer (CFCP)}
+
+
+CFCP evaluates whether defect prediction models transfer across heterogeneous benchmark families via direct schema intersection without latent projection.
+Table~\ref{tab:schema_overlap} details the pairwise shared feature counts across the six families.
+Only \textbf{3 of 30 directed family pairs} retain $\geq 2$ compatible features after column intersection; the remaining 27 pairs are disjoint.
+
+\begin{table}[!htbp]
+
+\caption{Feature schema overlap matrix across six benchmark families (shared feature count by column name intersection). Diagonal represents total metrics per family.}
+
+
+
+\begin{tabular}{|l|c|c|c|c|c|c|}
+\hline
+\textbf{Family} & \textbf{Jureczko} & \textbf{AEEEM} & \textbf{NASA} & \textbf{MJ12A} & \textbf{BugHunter} & \textbf{JIT} \\
+\hline
+Jureczko  & \textbf{21} & 0           & 0          & \textbf{18} & \textbf{7}  & 0          \\
+\hline
+AEEEM     & 0           & \textbf{15} & 0          & 0            & 0            & 0          \\
+\hline
+NASA      & 0           & 0           & \textbf{39} & 0          & 0            & 0          \\
+\hline
+MJ12A     & \textbf{18} & 0          & 0          & \textbf{24} & \textbf{7}  & 0          \\
+\hline
+BugHunter & \textbf{7}  & 0          & 0          & \textbf{7}  & \textbf{96} & \textbf{2} \\
+\hline
+JIT       & 0           & 0           & 0          & 0            & \textbf{2}  & \textbf{15} \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+     \includegraphics{cfcp_heatmap.png}
+    \caption{Cross-family transfer matrix (median AUC-PR, ALL feature group, GBT). Diagonal cells are back-filled from in-family LOPO. Empty off-diagonal cells indicate $<2$ compatible features after alignment.}
+    
+\end{figure}
+
+As shown in Table~\ref{tab:schema_overlap} and Fig.~\ref{fig:cfcp}, Jureczko and MJ12A share 18 CK metrics (\texttt{amc}, \texttt{ca}, \texttt{cam}, \texttt{cbm}, \texttt{cbo}, \texttt{ce}, \texttt{dam}, \texttt{dit}, \texttt{ic}, \texttt{lcom}, \texttt{lcom3}, \texttt{loc}, \texttt{mfa}, \texttt{moa}, \texttt{noc}, \texttt{npm}, \texttt{rfc}, \texttt{wmc}); BugHunter shares 7 CK metrics; BugHunter and JIT share 2 churn metrics; while NASA and AEEEM share zero metric names with other families due to specialized extraction toolchains.
+
+The three transferable pairs demonstrate that training-pool size dictates transfer performance over shared schemas:
+\begin{enumerate}
+    \item \texttt{mj12a}$\to$\texttt{jureczko} reaches a median AUC-PR of \textbf{0.857}, exceeding Jureczko's in-family CP baseline (0.636) by $+0.22$, because the shared CK schema enables the larger MJ12A training pool (20 vs.\ 8 projects) to supply superior inductive signal.
+    \item \texttt{jureczko}$\to$\texttt{mj12a} reaches \textbf{0.407}, edging MJ12A's in-family baseline (0.373).
+    \item \texttt{jit}$\to$\texttt{bughunter} reaches \textbf{0.411}, trailing BugHunter's in-family baseline (0.456), showing that 2 shared churn features provide weak cross-granularity transfer.
+\end{enumerate}
+
+\subsection{RQ6: A Zero-Shot Foundation-Model Baseline (TabPFN)}
+
+
+TabPFN v2~\cite{hollmann2025tabpfn} was evaluated against GBT on the \textbf{12 projects} (9 Jureczko, 3 AEEEM) fitting its $O(n^2)$ memory limit within a 24\,GB budget.
+TabPFN outperforms GBT on \textbf{8 of 12} projects (mean $\Delta_{\mathrm{TabPFN}-\mathrm{GBT}} = +0.004$), though the overall distributions remain statistically indistinguishable ($p > 0.05$).
+TabPFN executes $4\times$ faster (4.2s vs.\ 18.5s per fold) by eliminating gradient-based optimization loops, though attention memory currently caps zero-shot tabular foundation models to smaller projects ($\leq 1{,}000$ raw rows).
+
+% ============================================================================
+\section{Discussion}
+
+% ============================================================================
+
+\subsection{Practical Implications}
+
+\textbf{Model selection.} The negligible effect sizes separating RF, GBT, and LR ($|\delta| \leq 0.08$) indicate that software quality teams can select classifiers based on deployment constraints rather than raw accuracy: Logistic Regression for transparent odds ratios, Random Forest for robust out-of-the-box performance, or GBT for optimal median rank. Complex deep networks provide minimal return over tuned tabular baselines.
+
+\textbf{Metric collection and transfer.} Static complexity metrics (STAT) capture 98\% of the predictive signal of the full feature set (0.592 vs.\ 0.599 AUC-PR). Teams instrumenting new codebases should prioritize static OO metrics (CK suite) or McCabe/Halstead measures. When reusing models across teams, schema compatibility is the critical gate: if metric schemas overlap, expanding the training pool across projects yields substantial transfer gains (as in MJ12A $\to$ Jureczko); if schemas are disjoint, practitioners must deploy domain adaptation (e.g., TCA+ or CCA+) rather than naive transfer.
+
+\textbf{Interpretability in practice.} Because equal predictive performance does not imply identical feature attributions ($\rho = 0.44$), QA leads must not rely on single-model explanations to guide refactoring. Efferent coupling (\texttt{ce}) and class coupling (\texttt{cbo}) represent the most model-robust refactoring targets.
+
+\subsection{Comparison with Prior Work}
+
+Our findings align with classical defect prediction benchmarks~\cite{lessmann2008benchmarking} and confirm the cross-project performance penalty identified by Zimmermann et al.~\cite{zimmermann2009cross} (23.7\% median drop).
+We corroborate Ghotra et al.~\cite{ghotra2015revisiting} and Fu and Menzies~\cite{fu2017easy} in showing that classifier architecture is secondary to preprocessing and data quality.
+The CFCP evaluation adds the empirical boundary of schema overlap to the literature, showing where direct reuse succeeds and where heterogeneous transfer methods~\cite{nam2018heterogeneous, jing2015heterogeneous} become mandatory.
+
+\subsection{Threats to Validity}
+
+\textbf{Internal and construct validity.} All preprocessing and SMOTE resampling were executed strictly inside training folds via \texttt{imblearn.Pipeline} to prevent leakage. Hyperparameters were tuned via 3-fold inner CV, and AUC-PR was adopted as the primary metric to address severe class imbalance~\cite{saito2015precision}.
+Duplicate project names between Jureczko and MJ12A were isolated with unique identifiers; these datasets reflect distinct release snapshots with divergent feature sets.
+
+\textbf{External and temporal validity.} The benchmark corpus is predominantly Java-based (open-source and proprietary), with C/C++ embedded systems in NASA and multi-language commit data in JIT. The dataset collection spans two decades (late 1990s to 2020). While historical static complexity metrics (McCabe, CK) retain strong predictive validity, changes in modern development paradigms (Agile, CI/CD microservices) may alter the relative importance of version-history churn metrics. Further studies on contemporary cloud-native and multi-language repositories are warranted.
+
+% ============================================================================
+\section{Conclusion}
+
+% ============================================================================
+
+Across 64 projects and six benchmark families, \emph{metric-schema overlap empirically constrains cross-family transfer in software defect prediction.}
+Direct transfer succeeded in only 3 of 30 directed pairs, where training-pool size governed performance over compatible schemas: transferring MJ12A to Jureczko improved median AUC-PR to 0.857 (vs.\ 0.636 in-family baseline) via a $2.5\times$ larger training pool.
+Lightweight classifiers (RF, GBT, LR) achieve near-identical performance ($|\delta| \leq 0.08$), yet exhibit substantial interpretive divergence ($\rho = 0.44$).
+We recommend prioritizing static complexity metrics, targeting coupling metrics (\texttt{ce}, \texttt{cbo}) for robust defect reduction, reporting model attributions alongside accuracy, and verifying schema alignment or applying domain adaptation before cross-family model reuse.
+
+\textbf{Reproducibility \& Data Availability.}
+All datasets derive from public benchmarks~\cite{yatish2019mining, jureczko2010towards, dambros2012evaluating, shepperd2013data, madeyski2015madeyski, ferenc2020bughunter, liu2021ghpr}. The complete replication pipeline (data acquisition, nested CV, statistical tests, SHAP scripts, and 10{,}870 result rows) reproduces deterministically across platforms and is available in the replication package.
+
+
+\end{document}

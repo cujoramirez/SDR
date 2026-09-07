@@ -39,3 +39,4 @@ env/
 # Logs / temp
 *.log
 .tmp/
+*.bak
